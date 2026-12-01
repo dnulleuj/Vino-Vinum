@@ -22,12 +22,12 @@ background: var(--card); border-bottom: 1px solid var(--border);
 padding: 1rem 1.5rem; display: flex; justify-content: space-between; align-items: center;
 }
 .brand { font-weight: 700; font-size: 1.2rem; color: var(--wine); }
-main { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+main { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
 .card {
 background: var(--card); border: 1px solid var(--border);
 border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem;
 }
-h1, h2 { margin-top: 0; }
+h1, h2, h3 { margin-top: 0; }
 label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.35rem; }
 input, select {
 width: 100%; padding: 0.7rem; border: 1px solid var(--border);
@@ -35,16 +35,23 @@ border-radius: 8px; font-size: 1rem; margin-bottom: 1rem;
 }
 button {
 background: var(--wine); color: #fff; border: none; border-radius: 8px;
-padding: 0.75rem 1.2rem; font-size: 1rem; font-weight: 600; cursor: pointer;
+padding: 0.65rem 1.1rem; font-size: 0.95rem; font-weight: 600; cursor: pointer;
 }
 button:hover { background: var(--wine-hover); }
 button.secondary { background: transparent; color: var(--wine); border: 1px solid var(--wine); }
 .hidden { display: none; }
 .muted { color: var(--muted); font-size: 0.9rem; }
-.club-item {
-display: flex; justify-content: space-between; align-items: center;
-padding: 1rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.75rem;
+.list-item {
+display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+padding: 0.9rem 1rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.75rem;
 }
+.badge {
+display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px;
+font-size: 0.75rem; font-weight: 600; background: #f3e8ea; color: var(--wine);
+}
+.tabs { display: flex; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+.tab-btn { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+.tab-btn.active { background: var(--wine); color: #fff; border-color: var(--wine); }
 .msg { padding: 0.75rem; border-radius: 8px; margin-top: 1rem; background: #f3e8ea; color: var(--wine); }
 </style>
 </head>
@@ -57,7 +64,7 @@ padding: 1rem; border: 1px solid var(--border); border-radius: 8px; margin-botto
 </div>
 </header>
 <main>
-<!-- LOGIN SEKTION -->
+<!-- 1. LOGIN SEKTION -->
 <section id="auth-section" class="card">
 <h1>Log ind på Vino Vinum</h1>
 <p class="muted">Indtast din e-mail, så sender vi et Magic Link – ingen adgangskode nødvendig.</p>
@@ -68,7 +75,7 @@ padding: 1rem; border: 1px solid var(--border); border-radius: 8px; margin-botto
 </form>
 <div id="auth-msg" class="msg hidden"></div>
 </section>
-<!-- DASHBOARD SEKTION -->
+<!-- 2. KLUB-OVERSIGT -->
 <section id="app-section" class="hidden">
 <div class="card">
 <h2>Dine vinklubber</h2>
@@ -88,6 +95,61 @@ padding: 1rem; border: 1px solid var(--border); border-radius: 8px; margin-botto
 <button type="submit">Opret vinklub</button>
 </form>
 <div id="club-msg" class="msg hidden"></div>
+</div>
+</section>
+<!-- 3. KLUB-VISNING (NÅR EN KLUB ER ÅBNET) -->
+<section id="club-view" class="hidden">
+<div style="margin-bottom: 1rem;">
+<button class="secondary" id="back-to-clubs-btn">← Tilbage til dine klubber</button>
+</div>
+<div class="card">
+<h1 id="active-club-name" style="margin-bottom: 0.25rem;"></h1>
+<p id="active-club-meta" class="muted" style="margin: 0;"></p>
+</div>
+<div class="tabs">
+<button class="tab-btn active" data-tab="tastings">Smagninger</button>
+<button class="tab-btn" data-tab="members">Medlemmer & Profiler</button>
+</div>
+<!-- FANE: SMAGNINGER -->
+<div id="tab-tastings">
+<div class="card">
+<h3>Opret ny smagning</h3>
+<form id="create-tasting-form">
+<label for="tasting-title">Titel / Tema</label>
+<input type="text" id="tasting-title" placeholder="F.eks. Barolo-aften" required />
+<label for="tasting-date">Dato</label>
+<input type="date" id="tasting-date" required />
+<label for="tasting-mode">Type</label>
+<select id="tasting-mode">
+<option value="open">Åben smagning</option>
+<option value="blind">Blindsmagning</option>
+</select>
+<label for="tasting-menu">Aftenens menu / mad (valgfri)</label>
+<input type="text" id="tasting-menu" placeholder="F.eks. Braiserede svinekæber" />
+<button type="submit">Opret smagning</button>
+</form>
+<div id="tasting-msg" class="msg hidden"></div>
+</div>
+<div class="card">
+<h3>Klubbens smagninger</h3>
+<div id="tastings-list"><p class="muted">Henter smagninger...</p></div>
+</div>
+</div>
+<!-- FANE: MEDLEMMER -->
+<div id="tab-members" class="hidden">
+<div class="card">
+<h3>Tilføj profil (uden login)</h3>
+<form id="add-member-form">
+<label for="member-name">Navn</label>
+<input type="text" id="member-name" placeholder="F.eks. Chris" required />
+<button type="submit">Tilføj profil</button>
+</form>
+<div id="member-msg" class="msg hidden"></div>
+</div>
+<div class="card">
+<h3>Medlemmer</h3>
+<div id="members-list"><p class="muted">Henter medlemmer...</p></div>
+</div>
 </div>
 </section>
 </main>
