@@ -1,5 +1,5 @@
-const SUPABASE_URL = https://cpokymssuustyzemnndy.supabase.co;
-const SUPABASE_ANON_KEY = sb_publishable_F_uKs6kh5gtBVtTD67qDUw_KW_yf-jd;
+const SUPABASE_URL = 'https://cpokymssuustyzemnndy.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_F_uKs6kh5gtBVtTD67qDUw_KW_yf-jd';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
