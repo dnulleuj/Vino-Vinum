@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vino Vinum</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root {
+--bg: #faf7f2;
+--card: #ffffff;
+--wine: #6b1d2f;
+--wine-hover: #531524;
+--text: #221c1d;
+--muted: #6e6365;
+--border: #e6dfd5;
+}
+{ box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+header {
+background: var(--card); border-bottom: 1px solid var(--border);
+padding: 1rem 1.5rem; display: flex; justify-content: space-between; align-items: center;
+}
+.brand { font-weight: 700; font-size: 1.2rem; color: var(--wine); }
+main { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+.card {
+background: var(--card); border: 1px solid var(--border);
+border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem;
+}
+h1, h2 { margin-top: 0; }
+label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.35rem; }
+input, select {
+width: 100%; padding: 0.7rem; border: 1px solid var(--border);
+border-radius: 8px; font-size: 1rem; margin-bottom: 1rem;
+}
+button {
+background: var(--wine); color: #fff; border: none; border-radius: 8px;
+padding: 0.75rem 1.2rem; font-size: 1rem; font-weight: 600; cursor: pointer;
+}
+button:hover { background: var(--wine-hover); }
+button.secondary { background: transparent; color: var(--wine); border: 1px solid var(--wine); }
+.hidden { display: none; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.club-item {
+display: flex; justify-content: space-between; align-items: center;
+padding: 1rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.75rem;
+}
+.msg { padding: 0.75rem; border-radius: 8px; margin-top: 1rem; background: #f3e8ea; color: var(--wine); }
+</style>
+</head>
+<body>
+<header>
+<div class="brand">🍷 Vino Vinum</div>
+<div id="user-bar" class="hidden">
+<span id="user-email" class="muted" style="margin-right: 1rem;"></span>
+<button class="secondary" id="logout-btn">Log ud</button>
+</div>
+</header>
+<main>
+<!-- LOGIN SEKTION -->
+<section id="auth-section" class="card">
+<h1>Log ind på Vino Vinum</h1>
+<p class="muted">Indtast din e-mail, så sender vi et Magic Link – ingen adgangskode nødvendig.</p>
+<form id="login-form">
+<label for="email">E-mail</label>
+<input type="email" id="email" placeholder="dig@eksempel.dk" required />
+<button type="submit">Send login-link</button>
+</form>
+<div id="auth-msg" class="msg hidden"></div>
+</section>
+<!-- DASHBOARD SEKTION -->
+<section id="app-section" class="hidden">
+<div class="card">
+<h2>Dine vinklubber</h2>
+<div id="clubs-list"><p class="muted">Henter klubber...</p></div>
+</div>
+<div class="card">
+<h2>Opret en ny vinklub</h2>
+<form id="create-club-form">
+<label for="club-name">Klubnavn</label>
+<input type="text" id="club-name" placeholder="F.eks. DP klubben" required />
+<label for="club-scale">Standard karakterskala</label>
+<select id="club-scale">
+<option value="10">1 – 10 point</option>
+<option value="100">1 – 100 point</option>
+<option value="5">1 – 5 point</option>
+</select>
+<button type="submit">Opret vinklub</button>
+</form>
+<div id="club-msg" class="msg hidden"></div>
+</div>
+</section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
