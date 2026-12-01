@@ -831,11 +831,19 @@
       width: 100%;
       max-width: 580px;
       max-height: 92vh;
+      max-height: 90dvh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
       box-shadow: var(--shadow-lg);
       border: 1px solid var(--border);
+    }
+    .modal-box > form {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
     .modal-box.wide { max-width: 790px; }
     .modal-box.fullscreen-qr {
@@ -862,13 +870,17 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      flex-shrink: 0;
     }
     .modal-body {
       padding: 20px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      flex: 1;
+      min-height: 0;
     }
     .modal-footer {
       padding: 14px 20px;
@@ -879,6 +891,7 @@
       justify-content: flex-end;
       gap: 8px;
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
     .close-btn {
       background: transparent;
@@ -3143,8 +3156,7 @@
       d.wines = arr;
     }
 
-    function renderNewTastingModal(errorMsg) {
-      var d = state.newTastingDraft;
+    function buildNewTastingSlotsHtml(d) {
       var slotsHtml = '';
       for (var i = 0; i < d.wineCount; i++) {
         var w = d.wines[i] || {};
@@ -3156,6 +3168,31 @@
             '<input type="text" class="input" id="nt-wine-food-' + i + '" value="' + escapeHtml(w.food_note || '') + '" placeholder="Spist til vinen..." />' +
           '</div>';
       }
+      return slotsHtml;
+    }
+
+    function updateNewTastingSlotsInPlace() {
+      var d = state.newTastingDraft;
+      if (!d) return;
+      var badge = document.getElementById('nt-count-badge');
+      var slotsEl = document.getElementById('nt-wine-slots');
+      if (!badge || !slotsEl) {
+        renderNewTastingModal(null);
+        return;
+      }
+      badge.textContent = d.wineCount + ' vine';
+      slotsEl.innerHTML = buildNewTastingSlotsHtml(d);
+      var titleEl = document.getElementById('nt-title');
+      if (titleEl && titleEl.value !== d.title) titleEl.value = d.title;
+      var btns = document.querySelectorAll('.quick-count-btn[data-action="nt-set-count"]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', parseInt(btns[i].dataset.count, 10) === d.wineCount);
+      }
+    }
+
+    function renderNewTastingModal(errorMsg) {
+      var d = state.newTastingDraft;
+      var slotsHtml = buildNewTastingSlotsHtml(d);
 
       openModalHtml('' +
         '<div class="modal-header">' +
@@ -3210,14 +3247,14 @@
             '</div>' +
             '<div class="row">' +
               '<button type="button" class="btn btn-secondary btn-sm" data-action="nt-adj-count" data-delta="-1">−</button>' +
-              '<span class="badge badge-primary" style="font-size:14px;padding:6px 14px;">' + d.wineCount + ' vine</span>' +
+              '<span class="badge badge-primary" id="nt-count-badge" style="font-size:14px;padding:6px 14px;">' + d.wineCount + ' vine</span>' +
               '<button type="button" class="btn btn-secondary btn-sm" data-action="nt-adj-count" data-delta="1">+</button>' +
               [3, 4, 6, 8, 10].map(function (n) {
                 return '<button type="button" class="quick-count-btn ' + (d.wineCount === n ? 'active' : '') + '" data-action="nt-set-count" data-count="' + n + '">' + n + '</button>';
               }).join('') +
             '</div>' +
           '</div>' +
-          '<div class="card-soft stack-sm" style="gap:8px;">' + slotsHtml + '</div>' +
+          '<div class="card-soft stack-sm" id="nt-wine-slots" style="gap:8px;">' + slotsHtml + '</div>' +
         '</div>' +
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -3712,11 +3749,11 @@
       } else if (action === 'nt-adj-count') {
         syncDraftFromDom();
         state.newTastingDraft.wineCount = Math.max(1, Math.min(15, state.newTastingDraft.wineCount + (parseInt(btn.dataset.delta, 10) || 0)));
-        renderNewTastingModal(null);
+        updateNewTastingSlotsInPlace();
       } else if (action === 'nt-set-count') {
         syncDraftFromDom();
         state.newTastingDraft.wineCount = Math.max(1, Math.min(15, parseInt(btn.dataset.count, 10) || 4));
-        renderNewTastingModal(null);
+        updateNewTastingSlotsInPlace();
       } else if (action === 'nt-fill-samples') {
         syncDraftFromDom();
         var cnt = state.newTastingDraft.wineCount;
@@ -3726,7 +3763,7 @@
         if (!state.newTastingDraft.title.trim()) {
           state.newTastingDraft.title = state.newTastingDraft.mode === 'blind' ? 'Aftenens Blindsmagning' : 'Aftenens Vinlogbog';
         }
-        renderNewTastingModal(null);
+        updateNewTastingSlotsInPlace();
       } else if (action === 'submit-new-tasting') {
         syncDraftFromDom();
         var d = state.newTastingDraft;
