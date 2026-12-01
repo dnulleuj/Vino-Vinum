@@ -1728,11 +1728,9 @@
         : inGuest
           ? state.guestTasting.club_name
           : '';
-      document.getElementById('brand-slug').textContent = inClub
-        ? ('vinovinum.dk/c/' + state.club.slug)
-        : inGuest
-          ? ('Gæsteadgang • Kode: ' + state.guestTasting.join_code)
-          : 'Digitalt vinklubhus';
+      document.getElementById('brand-slug').textContent = inGuest
+        ? ('Gæsteadgang • Kode: ' + state.guestTasting.join_code)
+        : 'Digitalt vinklubhus';
 
       document.getElementById('edit-club-topbar-btn').classList.toggle('hidden', !(inClub && isAdmin()));
       document.getElementById('topbar-actions').classList.toggle('hidden', !state.authUser);
@@ -2000,7 +1998,7 @@
                           '<span class="badge badge-gold">Skala 1–' + (c.default_rating_scale || 10) + '</span>' +
                           '<span class="badge badge-gray">' + escapeHtml(c.plan || 'free') + '</span>' +
                         '</div>' +
-                        '<div class="small muted">' + escapeHtml(c.motto || 'vinovinum.dk/c/' + c.slug) + ' • Kode: <span class="mono">' + escapeHtml(c.invite_code) + '</span></div>' +
+                        '<div class="small muted">' + (c.motto ? escapeHtml(c.motto) + ' • ' : '') + 'Kode: <span class="mono">' + escapeHtml(c.invite_code) + '</span></div>' +
                       '</div>' +
                       '<span class="btn btn-primary btn-sm">Åbn klub →</span>' +
                     '</div>';
@@ -2062,7 +2060,6 @@
           '<div class="row-between">' +
             '<div>' +
               '<div class="row" style="margin-bottom:6px;">' +
-                '<span class="badge badge-primary">vinovinum.dk/c/' + escapeHtml(state.club.slug) + '</span>' +
                 '<span class="badge badge-gold">Standard skala: 1–' + state.club.default_rating_scale + '</span>' +
               '</div>' +
               '<h1 style="font-size:32px;color:var(--primary);">' + escapeHtml(state.club.name) + '</h1>' +
@@ -3022,6 +3019,12 @@
                       (userIsOwner && m.role !== 'owner'
                         ? '<button type="button" class="btn btn-sm btn-secondary" data-action="toggle-admin-role" data-member="' + m.id + '">' + icon('shield', 13) + ' ' + (m.role === 'admin' ? 'Fjern Admin' : 'Gør til Admin') + '</button>'
                         : '') +
+                      (canManage && isActiveAcc && m.role !== 'owner' && (!me || m.id !== me.id)
+                        ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-remove-member" data-member="' + m.id + '">' + icon('trash', 13) + ' Fjern medlem</button>'
+                        : '') +
+                      (me && m.id === me.id && m.role !== 'owner'
+                        ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-leave-club" data-member="' + m.id + '">Forlad klub</button>'
+                        : '') +
                     '</div>'
                   : '') +
                 '</article>';
@@ -3563,6 +3566,42 @@
         '</form>');
     }
 
+    function showConfirmRemoveMemberModal(memberId) {
+      var m = state.members.find(function (x) { return x.id === memberId; });
+      if (!m) return;
+      openModalHtml('' +
+        '<div class="modal-header">' +
+          '<h3>Fjern medlem fra klubben?</h3>' +
+          '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<p>Er du sikker på, at du vil fjerne <strong>' + escapeHtml(m.display_name) + '</strong> fra <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
+          '<p class="small muted">Personen mister straks adgang til klubben, men deres navn, medbragte vine og tidligere bedømmelser bevares i arkivet.</p>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
+          '<button type="button" class="btn btn-danger-solid" data-action="remove-member" data-member="' + m.id + '">' + icon('trash', 14) + ' Ja, fjern medlem</button>' +
+        '</div>');
+    }
+
+    function showConfirmLeaveClubModal(memberId) {
+      var m = state.members.find(function (x) { return x.id === memberId; });
+      if (!m) return;
+      openModalHtml('' +
+        '<div class="modal-header">' +
+          '<h3>Forlad ' + escapeHtml(state.club.name) + '?</h3>' +
+          '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<p>Er du sikker på, at du vil forlade <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
+          '<p class="small muted">Du mister straks adgang til klubben, men dit navn, dine medbragte vine og dine tidligere stemmer bliver stående i klubbens arkiv.</p>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
+          '<button type="button" class="btn btn-danger-solid" data-action="leave-club" data-member="' + m.id + '">Ja, forlad klub</button>' +
+        '</div>');
+    }
+
     // =========================================================================
     // 16. HOVEDRENDERER
     // =========================================================================
@@ -3987,6 +4026,38 @@
           else {
             showToast(mem.display_name + ' er nu ' + roleLabel(nextRole), { type: 'success' });
             await refreshActiveClub();
+          }
+        }
+      } else if (action === 'confirm-remove-member') {
+        showConfirmRemoveMemberModal(btn.dataset.member);
+      } else if (action === 'remove-member') {
+        var rmMem = state.members.find(function (m) { return m.id === btn.dataset.member; });
+        if (rmMem && rmMem.role !== 'owner') {
+          var rmRes = await sb.from('club_members').update({ user_id: null, role: 'member' }).eq('id', rmMem.id);
+          closeModal();
+          if (rmRes.error) showToast('Kunne ikke fjerne medlem: ' + rmRes.error.message, { type: 'error' });
+          else {
+            showToast(rmMem.display_name + ' er fjernet fra klubben (historik bevaret)', { type: 'success' });
+            await refreshActiveClub();
+          }
+        }
+      } else if (action === 'confirm-leave-club') {
+        showConfirmLeaveClubModal(btn.dataset.member);
+      } else if (action === 'leave-club') {
+        var leaveMem = getCurrentMember();
+        if (leaveMem && leaveMem.role !== 'owner') {
+          var lvRes = await sb.from('club_members').update({ user_id: null, role: 'member' }).eq('id', leaveMem.id);
+          closeModal();
+          if (lvRes.error) {
+            showToast('Kunne ikke forlade klubben: ' + lvRes.error.message, { type: 'error' });
+          } else {
+            var leftName = state.club ? state.club.name : 'klubben';
+            state.club = null;
+            try { localStorage.removeItem('vv_last_club_id'); } catch (err) {}
+            await loadUserClubs();
+            state.screen = 'clubs';
+            render();
+            showToast('Du har forladt ' + leftName + ' (din historik er bevaret)', { type: 'success' });
           }
         }
       }
