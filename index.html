@@ -969,7 +969,19 @@
       align-items: center;
     }
     @media (max-width: 640px) {
-      .wine-slot-row { grid-template-columns: 28px 1fr; }
+      .wine-slot-row {
+        grid-template-columns: 36px 1fr;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      .wine-slot-row:last-child {
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+      .wine-slot-row input:nth-of-type(2),
+      .wine-slot-row input:nth-of-type(3) {
+        grid-column: 2;
+      }
     }
   </style>
 </head>
