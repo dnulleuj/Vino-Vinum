@@ -1981,7 +1981,7 @@
         if (step === 0 && !showAll) {
           body = '' +
             '<div class="reveal-card stack" style="text-align:center;align-items:center;padding:42px 24px;">' +
-              '<span class="badge badge-gold">' + icon('sparkles', 13) + ' Demosmagning • The Reveal</span>' +
+              '<span class="badge badge-gold">' + icon('sparkles', 13) + ' Demosmagning • Afsløring</span>' +
               '<h1 style="font-size:36px;color:#FFFFFF;">' + escapeHtml(ds.title) + '</h1>' +
               '<p style="color:#D6CCD0;">Stemmerne fra dig og 3 fiktive klubmedlemmer er talt op.</p>' +
               '<div class="row" style="margin-top:10px;justify-content:center;">' +
@@ -2094,7 +2094,7 @@
               '<strong style="color:var(--primary);font-size:16px;">Klar til afsløringen?</strong>' +
               '<p class="small muted">Se hvordan Vino Vinum afslører placeringerne én efter én på skærmen.</p>' +
             '</div>' +
-            '<button type="button" class="btn btn-primary btn-lg" data-action="demo-start-reveal">' + icon('sparkles', 16) + ' Afslør resultater (The Reveal)</button>' +
+            '<button type="button" class="btn btn-primary btn-lg" data-action="demo-start-reveal">' + icon('sparkles', 16) + ' Afslør resultater</button>' +
           '</div>' +
         '</div>';
     }
@@ -3103,7 +3103,7 @@
             '<div class="card empty-state">' +
               '<div class="empty-icon">' + icon('eyeOff', 28) + '</div>' +
               '<h2 style="font-size:26px;color:var(--primary);">Ingen aktiv blindsmagning lige nu</h2>' +
-              '<p class="muted" style="max-width:440px;">Alle tidligere blindsmagninger er afsluttet og gemt i <strong>Arkiv</strong>, hvor du også kan genåbne <strong>The Reveal</strong> når som helst.</p>' +
+              '<p class="muted" style="max-width:440px;">Alle tidligere blindsmagninger er afsluttet og gemt i <strong>Arkiv</strong>, hvor du også kan genåbne <strong>Afsløringen</strong> når som helst.</p>' +
               '<div class="row" style="justify-content:center;margin-top:6px;">' +
                 '<button type="button" class="btn btn-primary" data-action="open-new-tasting-mode" data-mode="blind">+ Start ny blindsmagning</button>' +
                 '<button type="button" class="btn btn-outline" data-action="switch-tab" data-tab="archive">Se arkiv</button>' +
@@ -3144,7 +3144,7 @@
           '<div class="card stack-sm">' +
             '<div class="row">' +
               '<span class="badge badge-solid">' + icon('eyeOff', 12) + ' Blindsmagning • ' + (bt.wines || []).length + ' vine</span>' +
-              '<span class="badge badge-amber">Skjult indtil The Reveal</span>' +
+              '<span class="badge badge-amber">Skjult indtil afsløringen</span>' +
               '<span class="badge badge-gold">' + icon('crown', 12) + ' Vært: ' + escapeHtml(host.display_name) + '</span>' +
               '<span class="small muted">' + escapeHtml(bt.tasting_date) + ' • Skala 1–' + scale + '</span>' +
             '</div>' +
@@ -3167,9 +3167,9 @@
                 '<div>' +
                   '<span class="badge badge-gold" style="margin-bottom:6px;">' + icon('crown', 12) + ' Vært-panel (' + escapeHtml(host.display_name) + ')</span>' +
                   '<h2 style="font-size:22px;color:#FFFFFF;">Styr blindsmagningen live</h2>' +
-                  '<p class="small" style="color:#E7CFD5;">Kun du kan se de skjulte flasker, styre QR-invitationen og starte The Reveal.</p>' +
+                  '<p class="small" style="color:#E7CFD5;">Kun du kan se de skjulte flasker, styre QR-invitationen og starte afsløringen.</p>' +
                 '</div>' +
-                '<button type="button" class="btn btn-gold" data-action="start-reveal" data-tasting="' + bt.id + '">' + icon('sparkles', 15) + ' Start Afsløring (The Reveal)</button>' +
+                '<button type="button" class="btn btn-gold" data-action="start-reveal" data-tasting="' + bt.id + '">' + icon('sparkles', 15) + ' Start afsløring</button>' +
               '</div>' +
 
               '<div class="row">' +
@@ -3210,7 +3210,7 @@
           : '' +
             '<div class="card-soft row" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
               icon('eyeOff', 18) +
-              '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult i databasen indtil The Reveal.</div>' +
+              '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult i databasen indtil afsløringen.</div>' +
             '</div>') +
 
           '<div class="grid-2">' +
@@ -3269,7 +3269,7 @@
             '<div class="reveal-inner">' +
               '<div class="reveal-card stack" style="text-align:center;align-items:center;padding:42px;">' +
                 '<div style="color:var(--gold-bright);">' + icon('sparkles', 34) + '</div>' +
-                '<h2 style="font-size:28px;color:#FFFFFF;">Ingen blindsmagning klar til The Reveal</h2>' +
+                '<h2 style="font-size:28px;color:#FFFFFF;">Ingen blindsmagning klar til afsløring</h2>' +
                 '<p style="color:#C9BFC2;max-width:460px;">Opret en blindsmagning som vært, eller vælg en tidligere blindsmagning fra Arkiv.</p>' +
               '</div>' +
             '</div>' +
@@ -3305,7 +3305,7 @@
       } else if (step === 0 && !showAll) {
         body = '' +
           '<div class="reveal-card stack" style="text-align:center;align-items:center;padding:42px 24px;">' +
-            '<span class="badge badge-gold">' + icon('sparkles', 13) + ' ' + escapeHtml(state.club.name) + ' • The Reveal</span>' +
+            '<span class="badge badge-gold">' + icon('sparkles', 13) + ' ' + escapeHtml(state.club.name) + ' • Afsløring</span>' +
             '<h1 style="font-size:38px;color:#FFFFFF;">' + escapeHtml(bt.title) + '</h1>' +
             '<p style="color:#D6CCD0;">Stemmerne fra <strong>' + res.participantCount + ' deltagere</strong> på <strong>' + total + ' skjulte flasker</strong> er talt op.</p>' +
             (bt.menu ? '<div class="reveal-food">' + icon('utensils', 16) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(bt.menu) + '</span></div>' : '') +
@@ -3804,14 +3804,14 @@
             }).join('') +
           '</div>' +
         '</div>' +
-        '<div class="modal-footer">' +
+        '<div class="modal-footer" style="flex-wrap:nowrap;gap:6px;">' +
           (isAdmin()
-            ? '<button type="button" class="btn btn-danger" style="margin-right:auto;" data-action="confirm-delete-tasting" data-tasting="' + t.id + '">' + icon('trash', 14) + ' Slet smagning</button>'
+            ? '<button type="button" class="btn btn-danger btn-sm" style="margin-right:auto;white-space:nowrap;" data-action="confirm-delete-tasting" data-tasting="' + t.id + '">' + icon('trash', 13) + ' Slet</button>'
             : '') +
           (t.mode === 'blind'
-            ? '<button type="button" class="btn btn-gold" data-action="reopen-reveal" data-tasting="' + t.id + '">' + icon('sparkles', 15) + ' Genåbn The Reveal</button>'
+            ? '<button type="button" class="btn btn-gold btn-sm" style="white-space:nowrap;" data-action="reopen-reveal" data-tasting="' + t.id + '">' + icon('sparkles', 14) + ' Afsløring</button>'
             : '') +
-          '<button type="button" class="btn btn-primary" data-action="close-modal">Luk</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap;" data-action="close-modal">Luk</button>' +
         '</div>', 'wide');
     }
 
