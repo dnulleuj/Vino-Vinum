@@ -1027,10 +1027,6 @@
         <span>Kalender</span>
         <span class="tab-count" id="tab-count-calendar">0</span>
       </button>
-      <button type="button" class="tab-btn" data-action="switch-tab" data-tab="archive">
-        <span>Arkiv</span>
-        <span class="tab-count" id="tab-count-archive">0</span>
-      </button>
       <button type="button" class="tab-btn" data-action="switch-tab" data-tab="open">
         <span class="live-dot hidden" id="dot-open-active" title="Aktiv åben smagning"></span>
         <span>Åben smagning</span>
@@ -1041,6 +1037,10 @@
       </button>
       <button type="button" class="tab-btn" data-action="switch-tab" data-tab="reveal">
         <span>The Reveal</span>
+      </button>
+      <button type="button" class="tab-btn" data-action="switch-tab" data-tab="archive">
+        <span>Arkiv</span>
+        <span class="tab-count" id="tab-count-archive">0</span>
       </button>
       <button type="button" class="tab-btn" data-action="switch-tab" data-tab="members">
         <span>Medlemmer</span>
@@ -2105,11 +2105,11 @@
             '<div class="card">' +
               '<div class="kpi-label">Medlemmer</div>' +
               '<div class="kpi-value">' + state.members.length + '</div>' +
-              '<div class="kpi-sub">' + activeAccounts + ' aktive konti</div>' +
+              '<div class="kpi-sub">' + activeAccounts + (activeAccounts === 1 ? ' aktiv konto' : ' aktive konti') + '</div>' +
             '</div>' +
           '</div>' +
 
-          '<div class="row-between">' +
+          '<div class="row" style="gap:12px;">' +
             '<div class="small muted">Vil du skifte til en anden vinklub eller oprette en ny?</div>' +
             '<button type="button" class="btn btn-secondary btn-sm" data-action="back-to-clubs">Skift klub</button>' +
           '</div>' +
@@ -2307,7 +2307,7 @@
         '<div class="container stack">' +
           '<div class="row-between">' +
             '<div>' +
-              '<h1 style="font-size:30px;color:var(--primary);">Kalender &amp; Værtsplan</h1>' +
+              '<h1 style="font-size:30px;color:var(--primary);">Kalender og Værtsplan</h1>' +
               '<p class="muted small">Se hvem der er næste vært, dato, mødetid, tema og deltagerliste for ' + escapeHtml(state.club.name) + '</p>' +
             '</div>' +
             '<div class="row">' +
@@ -2405,7 +2405,7 @@
         '<div class="container stack">' +
           '<div class="row-between">' +
             '<div>' +
-              '<h1 style="font-size:30px;color:var(--primary);">Arkiv &amp; Historik</h1>' +
+              '<h1 style="font-size:30px;color:var(--primary);">Arkiv og Historik</h1>' +
               '<p class="muted small">Alle afsluttede smagninger og klubbens samlede vinarkiv for ' + escapeHtml(state.club.name) + '</p>' +
             '</div>' +
             '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-tasting">+ Ny smagning</button>' +
@@ -2451,7 +2451,7 @@
           '<section class="stack-sm">' +
             '<div class="row-between">' +
               '<div>' +
-                '<h2 style="font-size:22px;color:var(--primary);">Vinarkiv &amp; Historik (' + wines.length + ' flasker)</h2>' +
+                '<h2 style="font-size:22px;color:var(--primary);">Vinarkiv og Historik (' + wines.length + ' flasker)</h2>' +
                 '<p class="small muted">Søg i vinnavn, producent, land/region, drue, medbragt af og "Spist til vinen"</p>' +
               '</div>' +
               '<select class="select" id="archive-sort-select" style="width:auto;">' +
