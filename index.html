@@ -1102,6 +1102,8 @@
         gap: 4px;
       }
       .landing-hero { padding: 28px 18px; }
+      .landing-actions { flex-direction: column; width: 100%; max-width: 300px; }
+      .landing-actions .btn { width: 100%; }
     }
 
   </style>
@@ -2108,9 +2110,9 @@
               '<h1>Hold en vinsmagning med QR, point og en fælles afsløring</h1>' +
               '<p>Invitér gæster ved bordet uden login, saml alles karakterer og smagsnoter under middagen, og afslør vinderen én flaske ad gangen.</p>' +
               '<div class="landing-actions">' +
-                '<button type="button" class="btn btn-primary btn-lg" data-action="start-demo">' + icon('play', 16) + ' Prøv en demosmagning</button>' +
-                '<button type="button" class="btn btn-outline btn-lg" data-action="set-auth-view" data-view="login">Log ind</button>' +
-                '<button type="button" class="btn btn-secondary btn-lg" data-action="set-auth-view" data-view="code">' + icon('qr', 16) + ' Jeg har en smagningskode</button>' +
+                '<button type="button" class="btn btn-primary btn-lg" data-action="set-auth-view" data-view="login">Log ind</button>' +
+                '<button type="button" class="btn btn-outline btn-lg" data-action="set-auth-view" data-view="code">' + icon('qr', 16) + ' Jeg har en smagningskode</button>' +
+                '<button type="button" class="btn btn-secondary btn-lg" data-action="start-demo">' + icon('play', 16) + ' Prøv en demosmagning</button>' +
               '</div>' +
             '</section>' +
 
@@ -2127,7 +2129,7 @@
               '</div>' +
               '<div class="card stack-sm">' +
                 '<div class="badge badge-primary" style="width:fit-content;">3. Aftenens finale</div>' +
-                '<h3 style="font-size:19px;color:var(--primary);">Trinvis The Reveal &amp; arkiv</h3>' +
+                '<h3 style="font-size:19px;color:var(--primary);">Trinvis afsløring og historik</h3>' +
                 '<p class="small muted">Afslør placeringerne fra bunden mod 1. pladsen – og gem automatisk alle vine i klubbens arkiv.</p>' +
               '</div>' +
             '</section>' +
@@ -3803,6 +3805,9 @@
           '</div>' +
         '</div>' +
         '<div class="modal-footer">' +
+          (isAdmin()
+            ? '<button type="button" class="btn btn-danger" style="margin-right:auto;" data-action="confirm-delete-tasting" data-tasting="' + t.id + '">' + icon('trash', 14) + ' Slet smagning</button>'
+            : '') +
           (t.mode === 'blind'
             ? '<button type="button" class="btn btn-gold" data-action="reopen-reveal" data-tasting="' + t.id + '">' + icon('sparkles', 15) + ' Genåbn The Reveal</button>'
             : '') +
@@ -3917,7 +3922,7 @@
           '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
         '</div>' +
         '<div class="modal-body">' +
-          '<p>Er du sikker på, at du vil annullere og slette <strong>"' + escapeHtml(t.title) + '"</strong>?</p>' +
+          '<p>Er du sikker på, at du vil slette <strong>"' + escapeHtml(t.title) + '"</strong>?</p>' +
           '<p class="small muted">Alle flasker og bedømmelser på denne smagning slettes permanent.</p>' +
         '</div>' +
         '<div class="modal-footer">' +
