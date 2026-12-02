@@ -1249,7 +1249,7 @@
     }
 
     function roleLabel(role) {
-      if (role === 'owner') return 'Administrator';
+      if (role === 'owner') return 'Klubansvarlig';
       if (role === 'admin') return 'Admin';
       return 'Medlem';
     }
@@ -2125,7 +2125,7 @@
               '</div>' +
               (canManage
                 ? '<span class="badge badge-green">Redigerbar som ' + roleLabel(me.role) + '</span>'
-                : '<span class="badge badge-amber">' + icon('lock', 12) + ' Skrivebeskyttet (kun Administrator/Admin)</span>') +
+                : '<span class="badge badge-amber">' + icon('lock', 12) + ' Skrivebeskyttet (kun Klubansvarlig/Admin)</span>') +
             '</div>' +
             (canManage ? '' +
               '<form class="grid-2" data-form="save-club-settings">' +
@@ -2978,7 +2978,7 @@
             '</div>' +
             (canManage
               ? '<button type="button" class="btn btn-primary" data-action="open-add-member">+ Tilføj medlem</button>'
-              : '<span class="badge badge-gray">Kun Administrator/Admin kan tilføje medlemmer</span>') +
+              : '<span class="badge badge-gray">Kun Klubansvarlig/Admin kan tilføje medlemmer</span>') +
           '</div>' +
 
           '<div class="card-primary stack-sm">' +
@@ -3021,6 +3021,9 @@
                         : '') +
                       (canManage && isActiveAcc && m.role !== 'owner' && (!me || m.id !== me.id)
                         ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-remove-member" data-member="' + m.id + '">' + icon('trash', 13) + ' Fjern medlem</button>'
+                        : '') +
+                      (canManage && !isActiveAcc && m.role !== 'owner'
+                        ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-delete-profile" data-member="' + m.id + '">' + icon('trash', 13) + ' Slet profil</button>'
                         : '') +
                       (me && m.id === me.id && m.role !== 'owner'
                         ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-leave-club" data-member="' + m.id + '">Forlad klub</button>'
@@ -3602,6 +3605,24 @@
         '</div>');
     }
 
+    function showConfirmDeleteProfileModal(memberId) {
+      var m = state.members.find(function (x) { return x.id === memberId; });
+      if (!m) return;
+      openModalHtml('' +
+        '<div class="modal-header">' +
+          '<h3>Slet profil permanent?</h3>' +
+          '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<p>Er du sikker på, at du vil slette profilen <strong>' + escapeHtml(m.display_name) + '</strong> fra <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
+          '<p class="small muted">Profilen fjernes helt fra medlemslisten. Hvis personen har medbragte vine i arkivet, vil de fremover stå som "Ikke angivet".</p>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
+          '<button type="button" class="btn btn-danger-solid" data-action="delete-profile" data-member="' + m.id + '">' + icon('trash', 14) + ' Ja, slet profil</button>' +
+        '</div>');
+    }
+
     // =========================================================================
     // 16. HOVEDRENDERER
     // =========================================================================
@@ -4025,6 +4046,19 @@
           if (trRes.error) showToast('Fejl: ' + trRes.error.message, { type: 'error' });
           else {
             showToast(mem.display_name + ' er nu ' + roleLabel(nextRole), { type: 'success' });
+            await refreshActiveClub();
+          }
+        }
+      } else if (action === 'confirm-delete-profile') {
+        showConfirmDeleteProfileModal(btn.dataset.member);
+      } else if (action === 'delete-profile') {
+        var dpMem = state.members.find(function (m) { return m.id === btn.dataset.member; });
+        if (dpMem && !dpMem.user_id && dpMem.role !== 'owner') {
+          var dpRes = await sb.from('club_members').delete().eq('id', dpMem.id);
+          closeModal();
+          if (dpRes.error) showToast('Kunne ikke slette profil: ' + dpRes.error.message, { type: 'error' });
+          else {
+            showToast(dpMem.display_name + ' blev slettet fra medlemslisten', { type: 'success' });
             await refreshActiveClub();
           }
         }
