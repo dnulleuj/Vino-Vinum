@@ -1122,6 +1122,46 @@
       .landing-actions .btn { width: 100%; }
     }
 
+
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    body.reveal-mode .site-footer {
+      background: #160D10;
+      border-top-color: rgba(217, 167, 38, 0.22);
+      color: rgba(248, 244, 238, 0.6);
+    }
+    .site-footer-inner {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .site-footer-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .site-footer-links a {
+      color: inherit;
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .site-footer-links a:hover {
+      color: var(--primary);
+      text-decoration: underline;
+    }
+    body.reveal-mode .site-footer-links a:hover {
+      color: var(--gold-bright);
+    }
   </style>
 </head>
 <body>
@@ -1190,6 +1230,16 @@
 
   <!-- ==================== MAIN CONTENT ==================== -->
   <main id="main-content" style="flex: 1;"></main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>© 2026 Vino Vinum</span>
+      <div class="site-footer-links">
+        <a href="/privacy.html">Privatlivspolitik</a>
+        <a href="/terms.html">Handelsbetingelser</a>
+      </div>
+    </div>
+  </footer>
 
   <!-- ==================== MODAL CONTAINER ==================== -->
   <div id="modal-root" class="modal-backdrop hidden"></div>
