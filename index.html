@@ -1258,6 +1258,11 @@
     var SUPABASE_ANON_KEY = 'sb_publishable_F_uKs6kh5gtBVtTD67qDUw_KW_yf-jd';
     var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    var STRIPE_LINK_MONTHLY = 'https://buy.stripe.com/aFa14ob932Faezfe5GfMA01';
+    var STRIPE_LINK_ANNUAL = 'https://buy.stripe.com/aFa8wQ1ytcfK2Qx7HifMA03';
+    var STRIPE_PORTAL_URL = 'https://billing.stripe.com/p/login/bJeaEY4KF93ygHn8LmfMA00';
+    var FREE_TASTINGS_PER_YEAR = 1;
+
     var now = new Date();
     var TODAY_ISO = now.getFullYear() + '-' +
       String(now.getMonth() + 1).padStart(2, '0') + '-' +
@@ -3335,9 +3340,22 @@
               '</div>' +
             '</section>'
           : '' +
-            '<div class="card-soft row" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
-              icon('eyeOff', 18) +
-              '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult i databasen indtil afsløringen.</div>' +
+            '<div class="card-soft stack-sm" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
+              '<div class="row">' +
+                icon('eyeOff', 18) +
+                '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult i databasen indtil afsløringen.</div>' +
+              '</div>' +
+              (isAdmin() ? '' +
+                '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--primary-border);">' +
+                  '<span class="small muted"><strong>Admin-rettigheder:</strong> Du kan stadig administrere smagningen uden at se de skjulte flasker.</span>' +
+                  '<div class="row">' +
+                    '<button type="button" class="btn btn-outline btn-sm" data-action="open-qr-modal" data-tasting="' + bt.id + '">' + icon('qr', 13) + ' Invitér / QR</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" data-action="open-change-host" data-tasting="' + bt.id + '">' + icon('users', 13) + ' Skift vært</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-tasting" data-tasting="' + bt.id + '">' + icon('edit', 13) + ' Rediger</button>' +
+                    '<button type="button" class="btn btn-danger btn-sm" data-action="confirm-delete-tasting" data-tasting="' + bt.id + '">' + icon('trash', 13) + ' Slet smagning</button>' +
+                  '</div>' +
+                '</div>'
+              : '') +
             '</div>') +
 
           '<div class="grid-2">' +
@@ -3948,11 +3966,96 @@
         '</div>', 'wide');
     }
 
-    function showEditClubModal() {
+    function isClubPro() {
+      return Boolean(state.club && state.club.plan === 'pro');
+    }
+
+    function countTastingsThisYear() {
+      var yr = String(new Date().getFullYear());
+      return (state.tastings || []).filter(function (t) {
+        return String(t.tasting_date || '').slice(0, 4) === yr;
+      }).length;
+    }
+
+    function canCreateNewTasting() {
+      return isClubPro() || countTastingsThisYear() < FREE_TASTINGS_PER_YEAR;
+    }
+
+    function buildStripeCheckoutUrl(baseUrl) {
+      var params = [];
+      if (state.club && state.club.id) {
+        params.push('client_reference_id=' + encodeURIComponent(state.club.id));
+      }
+      if (state.authUser && state.authUser.email) {
+        params.push('prefilled_email=' + encodeURIComponent(state.authUser.email));
+      }
+      return baseUrl + (params.length ? ('?' + params.join('&')) : '');
+    }
+
+    function showUpgradeModal(fromLimit) {
+      var yr = new Date().getFullYear();
+      var used = countTastingsThisYear();
+      var annualUrl = buildStripeCheckoutUrl(STRIPE_LINK_ANNUAL);
+      var monthlyUrl = buildStripeCheckoutUrl(STRIPE_LINK_MONTHLY);
+
       openModalHtml('' +
-        '<div class="modal-header"><h3>Rediger vinklub</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
+        '<div class="modal-header"><h3>Opgrader ' + escapeHtml(state.club.name) + ' til Klub Pro</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
+        '<div class="modal-body">' +
+          (fromLimit ? '' +
+            '<div class="inline-warn">' +
+              '<strong>Grænsen for gratis smagninger i ' + yr + ' er nået (' + used + '/' + FREE_TASTINGS_PER_YEAR + ').</strong> Opgrader klubben til <strong>Klub Pro</strong> for ubegrænsede smagninger resten af året.' +
+            '</div>'
+          : '') +
+          '<p class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring og fuldt vinarkiv.</p>' +
+          '<div class="grid-2">' +
+            '<div class="card stack-sm" style="border:2px solid var(--primary);background:var(--primary-soft);">' +
+              '<div class="row-between">' +
+                '<strong style="color:var(--primary);font-size:16px;">Årsabonnement</strong>' +
+                '<span class="badge badge-gold">Spar 49 %</span>' +
+              '</div>' +
+              '<div><span style="font-family:var(--font-serif);font-size:28px;font-weight:700;color:var(--primary);">299 kr.</span> <span class="small muted">/ år</span></div>' +
+              '<p class="small muted">Svarer til ca. 25 kr./md. for hele klubben. Inkl. moms.</p>' +
+              '<a href="' + escapeHtml(annualUrl) + '" class="btn btn-primary" style="text-decoration:none;margin-top:auto;">Vælg årlig (299 kr./år) →</a>' +
+            '</div>' +
+            '<div class="card stack-sm">' +
+              '<div class="row-between">' +
+                '<strong style="font-size:16px;">Månedlig</strong>' +
+                '<span class="badge badge-gray">Ingen binding</span>' +
+              '</div>' +
+              '<div><span style="font-family:var(--font-serif);font-size:28px;font-weight:700;color:var(--text);">49 kr.</span> <span class="small muted">/ md.</span></div>' +
+              '<p class="small muted">Opsig når som helst i kundeportalen. Inkl. moms.</p>' +
+              '<a href="' + escapeHtml(monthlyUrl) + '" class="btn btn-outline" style="text-decoration:none;margin-top:auto;">Vælg månedlig (49 kr./md.) →</a>' +
+            '</div>' +
+          '</div>' +
+          '<p class="small muted" style="text-align:center;">Sikker betaling via Stripe. Klubben opgraderes automatisk efter betaling.</p>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Luk</button>' +
+        '</div>', true);
+    }
+
+    function showEditClubModal() {
+      var pro = isClubPro();
+      var yr = new Date().getFullYear();
+      var used = countTastingsThisYear();
+      openModalHtml('' +
+        '<div class="modal-header"><h3>Klubindstillinger</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="save-club-modal">' +
           '<div class="modal-body">' +
+            '<div class="card-soft stack-sm" style="border-color:' + (pro ? 'var(--green-border)' : 'var(--primary-border)') + ';">' +
+              '<div class="row-between">' +
+                '<div>' +
+                  '<div class="kpi-label">Abonnement</div>' +
+                  '<div class="row" style="margin-top:4px;">' +
+                    '<strong style="font-size:16px;color:var(--primary);">' + (pro ? 'Klub Pro' : 'Gratis plan') + '</strong>' +
+                    '<span class="badge ' + (pro ? 'badge-green' : 'badge-gray') + '">' + (pro ? 'Aktiv' : (used + ' / ' + FREE_TASTINGS_PER_YEAR + ' smagning i ' + yr)) + '</span>' +
+                  '</div>' +
+                '</div>' +
+                (pro
+                  ? '<a href="' + escapeHtml(STRIPE_PORTAL_URL) + '" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="text-decoration:none;">Administrér abonnement →</a>'
+                  : '<button type="button" class="btn btn-primary btn-sm" data-action="open-upgrade-modal">Opgrader til Klub Pro</button>') +
+              '</div>' +
+            '</div>' +
             '<div class="field"><label>Klubnavn *</label><input type="text" class="input" name="name" value="' + escapeHtml(state.club.name) + '" required /></div>' +
             '<div class="field"><label>Motto</label><input type="text" class="input" name="motto" value="' + escapeHtml(state.club.motto || '') + '" /></div>' +
             '<div class="field"><label>Standard karakterskala</label>' +
@@ -4629,6 +4732,7 @@
           await refreshActiveClub();
         }
       } else if (action === 'start-tasting-from-cal') {
+        if (!canCreateNewTasting()) { showUpgradeModal(true); return; }
         var sev = getCalendarEvent(btn.dataset.event);
         if (!sev) return;
         var mode = sev.theme === 'open' ? 'open' : 'blind';
@@ -4660,10 +4764,14 @@
         showToast('"' + sev.title + '" er nu startet!', { type: 'success' });
         await refreshActiveClub();
 
-      // --- OPRET NY SMAGNING ---
+      // --- OPRET NY SMAGNING & OPGRADERING ---
+      } else if (action === 'open-upgrade-modal') {
+        showUpgradeModal(false);
       } else if (action === 'open-new-tasting') {
+        if (!canCreateNewTasting()) { showUpgradeModal(true); return; }
         openNewTastingModalFresh('open');
       } else if (action === 'open-new-tasting-mode') {
+        if (!canCreateNewTasting()) { showUpgradeModal(true); return; }
         openNewTastingModalFresh(btn.dataset.mode || 'open');
       } else if (action === 'nt-adj-count') {
         syncDraftFromDom();
@@ -5397,6 +5505,10 @@
     var urlParams = new URLSearchParams(window.location.search);
     var initialJoinCode = (urlParams.get('join') || '').trim();
     var initialInviteCode = (urlParams.get('invite') || '').trim();
+    if (urlParams.get('upgraded') === '1') {
+      showToast('Tak for din opgradering! Din vinklub er nu opgraderet til Klub Pro.', { type: 'success', duration: 6000 });
+      clearUrlQuery();
+    }
     if (!initialInviteCode) {
       try { initialInviteCode = localStorage.getItem('vv_pending_invite') || ''; } catch (e) {}
     }
