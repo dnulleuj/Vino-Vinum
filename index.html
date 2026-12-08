@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vino Vinum – Digitalt vinklubhus</title>
-  <meta name="description" content="Hold en vinsmagning med QR, point og en fælles afsløring. Invitér gæster uden login, saml smagsnoter under middagen, og gem alle vine i klubbens arkiv." />
+  <meta name="description" content="Hold en vinsmagning med QR, point og en fælles afsløring. Invitér gæster uden login, saml smagsnoter under middagen, og gem alle vine i klubbens historik." />
   <meta name="theme-color" content="#6B1D2A" />
   <link rel="canonical" href="https://vinovinum.dk/" />
   <meta property="og:type" content="website" />
@@ -12,7 +12,7 @@
   <meta property="og:site_name" content="Vino Vinum" />
   <meta property="og:url" content="https://vinovinum.dk/" />
   <meta property="og:title" content="Vino Vinum – Digitalt vinklubhus" />
-  <meta property="og:description" content="Hold en vinsmagning med QR, point og en fælles afsløring. Invitér gæster uden login og gem alle vine i klubbens arkiv." />
+  <meta property="og:description" content="Hold en vinsmagning med QR, point og en fælles afsløring. Invitér gæster uden login og gem alle vine i klubbens historik." />
   <meta property="og:image" content="https://vinovinum.dk/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -1223,7 +1223,7 @@
         <span class="tab-count" id="tab-count-calendar">0</span>
       </button>
       <button type="button" class="tab-btn" data-action="switch-tab" data-tab="archive">
-        <span>Arkiv</span>
+        <span>Historik</span>
         <span class="tab-count" id="tab-count-archive">0</span>
       </button>
     </nav>
@@ -2202,12 +2202,12 @@
               '<div class="card stack-sm">' +
                 '<div class="badge badge-primary" style="width:fit-content;">2. Under smagningen</div>' +
                 '<h3 style="font-size:19px;color:var(--primary);">Åben eller blind smagning</h3>' +
-                '<p class="small muted">Skjul flaskerne i databasen ved blindsmagning, log madnoter og følg med i stemmerne live.</p>' +
+                '<p class="small muted">Skjul flaskerne ved blindsmagning, log madnoter og følg med i stemmerne live.</p>' +
               '</div>' +
               '<div class="card stack-sm">' +
                 '<div class="badge badge-primary" style="width:fit-content;">3. Aftenens finale</div>' +
                 '<h3 style="font-size:19px;color:var(--primary);">Trinvis afsløring og historik</h3>' +
-                '<p class="small muted">Afslør placeringerne fra bunden mod 1. pladsen – og gem automatisk alle vine i klubbens arkiv.</p>' +
+                '<p class="small muted">Afslør placeringerne fra bunden mod 1. pladsen – og gem automatisk alle vine i klubbens historik.</p>' +
               '</div>' +
             '</section>' +
           '</div>';
@@ -2655,7 +2655,7 @@
               '<div class="kpi-sub">Planlagte vinaftener</div>' +
             '</div>' +
             '<div class="card" style="cursor:pointer;" data-action="switch-tab" data-tab="archive">' +
-              '<div class="kpi-label">Vine i arkivet</div>' +
+              '<div class="kpi-label">Smagte vine</div>' +
               '<div class="kpi-value">' + archWines.length + '</div>' +
               '<div class="kpi-sub">' + archTastings.length + ' afsluttede smagninger</div>' +
             '</div>' +
@@ -2922,8 +2922,8 @@
       return '' +
         '<div class="container stack">' +
           '<div>' +
-            '<h1 style="font-size:30px;color:var(--primary);">Arkiv og Historik</h1>' +
-            '<p class="muted small">Alle afsluttede smagninger og klubbens samlede vinarkiv for ' + escapeHtml(state.club.name) + '</p>' +
+            '<h1 style="font-size:30px;color:var(--primary);">Historik</h1>' +
+            '<p class="muted small">Alle afsluttede smagninger og tidligere vine for ' + escapeHtml(state.club.name) + '</p>' +
           '</div>' +
 
           (function () {
@@ -2933,10 +2933,10 @@
             var avgPrice = priced.length ? priced.reduce(function (s, w) { return s + Number(w.price); }, 0) / priced.length : 0;
             return '' +
               '<div class="grid-4">' +
-                '<div class="card"><div class="kpi-label">Vine i arkivet</div><div class="kpi-value">' + wines.length + '</div><div class="kpi-sub">Fra afsluttede smagninger</div></div>' +
-                '<div class="card"><div class="kpi-label">Smagninger</div><div class="kpi-value">' + archivedTastings.length + '</div><div class="kpi-sub">Gemt i arkivet</div></div>' +
-                '<div class="card"><div class="kpi-label">Gns. score</div><div class="kpi-value">' + (rated.length ? fmtScore(overallAvg, 10) : '–') + ' <span style="font-size:14px;color:var(--text-light);font-family:var(--font-sans);">/ 10</span></div><div class="kpi-sub">På tværs af arkivet</div></div>' +
-                '<div class="card"><div class="kpi-label">Gns. pris</div><div class="kpi-value">' + fmtPrice(avgPrice) + '</div><div class="kpi-sub">Pr. arkiveret flaske</div></div>' +
+                '<div class="card"><div class="kpi-label">Smagte vine</div><div class="kpi-value">' + wines.length + '</div><div class="kpi-sub">Fra afsluttede smagninger</div></div>' +
+                '<div class="card"><div class="kpi-label">Smagninger</div><div class="kpi-value">' + archivedTastings.length + '</div><div class="kpi-sub">Gemt i historikken</div></div>' +
+                '<div class="card"><div class="kpi-label">Gns. score</div><div class="kpi-value">' + (rated.length ? fmtScore(overallAvg, 10) : '–') + ' <span style="font-size:14px;color:var(--text-light);font-family:var(--font-sans);">/ 10</span></div><div class="kpi-sub">På tværs af historikken</div></div>' +
+                '<div class="card"><div class="kpi-label">Gns. pris</div><div class="kpi-value">' + fmtPrice(avgPrice) + '</div><div class="kpi-sub">Pr. smagt flaske</div></div>' +
               '</div>';
           })() +
 
@@ -2947,7 +2947,7 @@
             '</div>' +
             (archivedTastings.length === 0 ? '' +
               '<div class="card-soft" style="text-align:center;padding:24px;">' +
-                '<p class="muted small">Ingen afsluttede smagninger i arkivet endnu. Når en aktiv smagning afsluttes, lander den her.</p>' +
+                '<p class="muted small">Ingen afsluttede smagninger i historikken endnu. Når en aktiv smagning afsluttes, lander den her.</p>' +
               '</div>'
             : '' +
               '<div class="stack-sm">' +
@@ -2980,7 +2980,7 @@
           '<section class="stack-sm">' +
             '<div class="row-between">' +
               '<div>' +
-                '<h2 style="font-size:22px;color:var(--primary);">Vinarkiv og Historik (' + wines.length + ' flasker)</h2>' +
+                '<h2 style="font-size:22px;color:var(--primary);">Smagte vine (' + wines.length + ' flasker)</h2>' +
                 '<p class="small muted">Søg på vinnavn, producent, land/region, drue, medbragt af og "Spist til vinen"</p>' +
               '</div>' +
               '<select class="select" id="archive-sort-select" style="width:auto;">' +
@@ -3003,7 +3003,7 @@
             (filtered.length === 0 ? '' +
               '<div class="card" style="text-align:center;padding:40px;">' +
                 '<h3 style="color:var(--primary);margin-bottom:6px;">Ingen vine matcher søgningen</h3>' +
-                '<p class="small muted">Afslut en aktiv smagning for at flytte dens vine til arkivet, eller prøv et andet søgeord.</p>' +
+                '<p class="small muted">Afslut en aktiv smagning for at flytte dens vine til historikken, eller prøv et andet søgeord.</p>' +
               '</div>'
             : '' +
               '<div class="grid-3">' +
@@ -3100,10 +3100,10 @@
             '<div class="card empty-state">' +
               '<div class="empty-icon">' + icon('wine', 28) + '</div>' +
               '<h2 style="font-size:26px;color:var(--primary);">Ingen aktiv åben smagning lige nu</h2>' +
-              '<p class="muted" style="max-width:440px;">Når en åben smagning afsluttes, flyttes den automatisk med alle vine, karakterer og madnoter over i <strong>Arkiv</strong>.</p>' +
+              '<p class="muted" style="max-width:440px;">Når en åben smagning afsluttes, flyttes den automatisk med alle vine, karakterer og madnoter over i <strong>Historik</strong>.</p>' +
               '<div class="row" style="justify-content:center;margin-top:6px;">' +
                 '<button type="button" class="btn btn-primary" data-action="open-new-tasting-mode" data-mode="open">+ Ny åben smagning</button>' +
-                '<button type="button" class="btn btn-outline" data-action="switch-tab" data-tab="archive">Se arkiv</button>' +
+                '<button type="button" class="btn btn-outline" data-action="switch-tab" data-tab="archive">Se historik</button>' +
               '</div>' +
             '</div>' +
           '</div>';
@@ -3129,7 +3129,7 @@
             '</div>' +
             '<div class="row">' +
               '<button type="button" class="btn btn-outline" data-action="open-add-wine" data-tasting="' + t.id + '">+ Tilføj flaske</button>' +
-              '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + t.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i arkiv</button>' +
+              '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + t.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i historik</button>' +
             '</div>' +
           '</div>' +
 
@@ -3217,9 +3217,9 @@
           '<div class="card row-between" style="background:#F3FAF5;border-color:var(--green-border);">' +
             '<div>' +
               '<strong style="color:var(--green);font-size:15.5px;">Er aftenen slut?</strong>' +
-              '<p class="small muted">Afslut smagningen for at flytte alle ' + (t.wines || []).length + ' flasker, karakterer og madnoter permanent over i <strong>Arkiv</strong>.</p>' +
+              '<p class="small muted">Afslut smagningen for at flytte alle ' + (t.wines || []).length + ' flasker, karakterer og madnoter permanent over i <strong>Historik</strong>.</p>' +
             '</div>' +
-            '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + t.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i arkiv</button>' +
+            '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + t.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i historik</button>' +
           '</div>' +
         '</div>';
     }
@@ -3238,10 +3238,10 @@
             '<div class="card empty-state">' +
               '<div class="empty-icon">' + icon('eyeOff', 28) + '</div>' +
               '<h2 style="font-size:26px;color:var(--primary);">Ingen aktiv blindsmagning lige nu</h2>' +
-              '<p class="muted" style="max-width:440px;">Alle tidligere blindsmagninger er afsluttet og gemt i <strong>Arkiv</strong>, hvor du også kan genåbne <strong>Afsløringen</strong> når som helst.</p>' +
+              '<p class="muted" style="max-width:440px;">Alle tidligere blindsmagninger er afsluttet og gemt i <strong>Historik</strong>, hvor du også kan genåbne <strong>Afsløringen</strong> når som helst.</p>' +
               '<div class="row" style="justify-content:center;margin-top:6px;">' +
                 '<button type="button" class="btn btn-primary" data-action="open-new-tasting-mode" data-mode="blind">+ Start ny blindsmagning</button>' +
-                '<button type="button" class="btn btn-outline" data-action="switch-tab" data-tab="archive">Se arkiv</button>' +
+                '<button type="button" class="btn btn-outline" data-action="switch-tab" data-tab="archive">Se historik</button>' +
               '</div>' +
             '</div>' +
           '</div>';
@@ -3346,7 +3346,7 @@
             '<div class="card-soft stack-sm" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
               '<div class="row">' +
                 icon('eyeOff', 18) +
-                '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult i databasen indtil afsløringen.</div>' +
+                '<div class="small"><strong>Blindsmagning aktiv:</strong> ' + escapeHtml(host.display_name) + ' er vært i aften, så flaskernes identitet er skjult indtil afsløringen.</div>' +
               '</div>' +
               (isAdmin() ? '' +
                 '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--primary-border);">' +
@@ -3418,7 +3418,7 @@
               '<div class="reveal-card stack" style="text-align:center;align-items:center;padding:42px;">' +
                 '<div style="color:var(--gold-bright);">' + icon('sparkles', 34) + '</div>' +
                 '<h2 style="font-size:28px;color:#FFFFFF;">Ingen blindsmagning klar til afsløring</h2>' +
-                '<p style="color:#C9BFC2;max-width:460px;">Opret en blindsmagning som vært, eller vælg en tidligere blindsmagning fra Arkiv.</p>' +
+                '<p style="color:#C9BFC2;max-width:460px;">Opret en blindsmagning som vært, eller vælg en tidligere blindsmagning fra Historik.</p>' +
               '</div>' +
             '</div>' +
           '</div>';
@@ -3432,14 +3432,14 @@
             '<span class="small" style="color:var(--gold-bright);font-weight:700;">Vælg blindsmagning:</span>' +
             '<select class="select" id="reveal-tasting-select" style="max-width:380px;background:#241419;color:#FFFFFF;border-color:rgba(217,167,38,0.35);">' +
               eligible.map(function (item) {
-                var tag = item.status === 'active' ? ' [Aktiv – klar til afsløring]' : ' [Arkiv ' + item.tasting_date + ']';
+                var tag = item.status === 'active' ? ' [Aktiv – klar til afsløring]' : ' [Historik ' + item.tasting_date + ']';
                 return '<option value="' + item.id + '"' + (item.id === bt.id ? ' selected' : '') + '>' + escapeHtml(item.title) + tag + '</option>';
               }).join('') +
             '</select>' +
           '</div>' +
           (bt.status === 'active'
-            ? '<button type="button" class="btn btn-green btn-sm" data-action="finish-tasting" data-tasting="' + bt.id + '">' + icon('archive', 14) + ' Afslut smagning og gem i arkiv</button>'
-            : '<span class="badge badge-green">Gemt i Arkiv</span>') +
+            ? '<button type="button" class="btn btn-green btn-sm" data-action="finish-tasting" data-tasting="' + bt.id + '">' + icon('archive', 14) + ' Afslut smagning og gem i historik</button>'
+            : '<span class="badge badge-green">Gemt i Historik</span>') +
         '</div>';
 
       var res = computeBlindResults(bt);
@@ -3539,8 +3539,8 @@
             '<div class="row" style="justify-content:center;">' +
               '<button type="button" class="btn btn-dark-ghost" data-action="reveal-reset">Start forfra</button>' +
               (bt.status === 'active'
-                ? '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + bt.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i arkiv</button>'
-                : '<button type="button" class="btn btn-gold" data-action="switch-tab" data-tab="archive">Gå til Arkiv</button>') +
+                ? '<button type="button" class="btn btn-green" data-action="finish-tasting" data-tasting="' + bt.id + '">' + icon('archive', 15) + ' Afslut smagning og gem i historik</button>'
+                : '<button type="button" class="btn btn-gold" data-action="switch-tab" data-tab="archive">Gå til Historik</button>') +
             '</div>' +
           '</div>';
       }
@@ -3596,7 +3596,7 @@
                         '<span class="badge ' + (m.role === 'owner' ? 'badge-gold' : m.role === 'admin' ? 'badge-primary' : 'badge-gray') + '">' + roleLabel(m.role) + '</span>' +
                       '</div>' +
                       '<div class="small muted">' + escapeHtml(m.invited_email || (isActiveAcc ? 'Tilknyttet login' : 'Ingen e-mail angivet')) + '</div>' +
-                      '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' arkiverede flasker medbragt</div>' +
+                      '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' smagte flasker medbragt</div>' +
                     '</div>' +
                     '<span class="badge ' + (isActiveAcc ? 'badge-green' : 'badge-amber') + '">' + (isActiveAcc ? 'Aktiv konto' : 'Profil') + '</span>' +
                   '</div>' +
@@ -4005,7 +4005,7 @@
               '<strong>Grænsen for gratis smagninger i ' + yr + ' er nået (' + used + '/' + FREE_TASTINGS_PER_YEAR + ').</strong> Opgrader klubben til <strong>Klub Pro</strong> for ubegrænsede smagninger resten af året.' +
             '</div>'
           : '') +
-          '<p class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring og fuldt vinarkiv.</p>' +
+          '<p class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring og fuld historik.</p>' +
           '<div class="grid-2">' +
             '<div class="card stack-sm" style="border:2px solid var(--primary);background:var(--primary-soft);">' +
               '<div class="row-between">' +
@@ -4435,7 +4435,7 @@
           '<div class="modal-body">' +
             '<div class="field"><label>Navn *</label><input type="text" class="input" name="display_name" placeholder="F.eks. Chris" required /></div>' +
             '<div class="field"><label>E-mail (valgfri)</label><input type="email" class="input" name="invited_email" placeholder="chris@eksempel.dk" /></div>' +
-            '<p class="small muted">Medlemmet oprettes som en <strong>Profil</strong> i databasen, som straks kan vælges som vært i kalenderen og under "Medbragt af".</p>' +
+            '<p class="small muted">Medlemmet oprettes som en <strong>Profil</strong> i klubben, som straks kan vælges som vært i kalenderen og under "Medbragt af".</p>' +
           '</div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">Opret profil</button></div>' +
         '</form>');
@@ -4483,7 +4483,7 @@
         '</div>' +
         '<div class="modal-body">' +
           '<p>Er du sikker på, at du vil fjerne <strong>' + escapeHtml(m.display_name) + '</strong> fra <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
-          '<p class="small muted">Personen mister straks adgang til klubben, men deres navn, medbragte vine og tidligere bedømmelser bevares i arkivet.</p>' +
+          '<p class="small muted">Personen mister straks adgang til klubben, men deres navn, medbragte vine og tidligere bedømmelser bevares i historikken.</p>' +
         '</div>' +
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -4501,7 +4501,7 @@
         '</div>' +
         '<div class="modal-body">' +
           '<p>Er du sikker på, at du vil forlade <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
-          '<p class="small muted">Du mister straks adgang til klubben, men dit navn, dine medbragte vine og dine tidligere stemmer bliver stående i klubbens arkiv.</p>' +
+          '<p class="small muted">Du mister straks adgang til klubben, men dit navn, dine medbragte vine og dine tidligere stemmer bliver stående i klubbens historik.</p>' +
         '</div>' +
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -4519,7 +4519,7 @@
         '</div>' +
         '<div class="modal-body">' +
           '<p>Er du sikker på, at du vil slette profilen <strong>' + escapeHtml(m.display_name) + '</strong> fra <strong>' + escapeHtml(state.club.name) + '</strong>?</p>' +
-          '<p class="small muted">Profilen fjernes helt fra medlemslisten. Hvis personen har medbragte vine i arkivet, vil de fremover stå som "Ikke angivet".</p>' +
+          '<p class="small muted">Profilen fjernes helt fra medlemslisten. Hvis personen har medbragte vine i historikken, vil de fremover stå som "Ikke angivet".</p>' +
         '</div>' +
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -4840,7 +4840,7 @@
         startEmbeddedCheckout(btn.dataset.plan || 'annual');
       } else if (action === 'open-new-tasting') {
         if (!canCreateNewTasting()) { showUpgradeModal(true); return; }
-        openNewTastingModalFresh('open');
+        openNewTastingModalFresh();
       } else if (action === 'open-new-tasting-mode') {
         if (!canCreateNewTasting()) { showUpgradeModal(true); return; }
         openNewTastingModalFresh(btn.dataset.mode || 'open');
@@ -4960,9 +4960,9 @@
         if (fRes.error) {
           showToast('Fejl: ' + fRes.error.message, { type: 'error' });
         } else {
-          showToast('"' + ft.title + '" er afsluttet og gemt i Arkiv!', {
+          showToast('"' + ft.title + '" er afsluttet og gemt i Historik!', {
             type: 'success',
-            actionLabel: 'Se i Arkiv',
+            actionLabel: 'Se i Historik',
             actionTab: 'archive',
             duration: 6000
           });
