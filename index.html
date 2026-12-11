@@ -1653,6 +1653,24 @@
       });
       ranked.sort(function (a, b) { return b.avg - a.avg; });
 
+      // Beregn placeringer inkl. delte pladser ved pointlighed
+      for (var ri = 0; ri < ranked.length; ri++) {
+        if (ri > 0 && Math.abs(ranked[ri].avg - ranked[ri - 1].avg) < 0.0001) {
+          ranked[ri].rank = ranked[ri - 1].rank;
+        } else {
+          ranked[ri].rank = ri + 1;
+        }
+      }
+      var rankCounts = {};
+      ranked.forEach(function (item) {
+        rankCounts[item.rank] = (rankCounts[item.rank] || 0) + 1;
+      });
+      ranked.forEach(function (item) {
+        item.isTied = rankCounts[item.rank] > 1;
+        item.tiedCount = rankCounts[item.rank];
+      });
+      var winners = ranked.filter(function (item) { return item.rank === 1; });
+
       var judgeMap = {};
       (bt.wines || []).forEach(function (w) {
         (w.ratings || []).forEach(function (r) {
@@ -1672,6 +1690,7 @@
       return {
         ranked: ranked,
         winner: ranked[0] || null,
+        winners: winners,
         bestValue: bestValue,
         toughestJudge: judges[0] || { name: 'Ingen stemmer', avg: 0 },
         participantCount: judges.length
@@ -2110,7 +2129,7 @@
                 return '' +
                   '<div class="row-between" style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.1);">' +
                     '<div>' +
-                      '<strong style="color:#FFF;">' + (idx + 1) + '. ' + escapeHtml(w.name) + '</strong> <span class="small" style="color:#C9BFC2;">(Vin #' + w.order_index + ')</span>' +
+                      '<strong style="color:#FFF;">' + (w.isTied ? 'Delt ' : '') + w.rank + '. ' + escapeHtml(w.name) + '</strong> <span class="small" style="color:#C9BFC2;">(Vin #' + w.order_index + ')</span>' +
                       '<div class="small" style="color:#C9BFC2;">' + escapeHtml(w.producer) + ' • ' + fmtPrice(w.price) + ' • Din stemme: ' + fmtScore(w.myScore, 10) + '</div>' +
                     '</div>' +
                     '<div style="font-family:var(--font-serif);font-size:22px;font-weight:700;color:var(--gold-bright);">' + fmtScore(w.avg, 10) + '</div>' +
@@ -3458,19 +3477,28 @@
             '<p style="color:#D6CCD0;">Stemmerne fra <strong>' + res.participantCount + ' deltagere</strong> på <strong>' + total + ' skjulte flasker</strong> er talt op.</p>' +
             (bt.menu ? '<div class="reveal-food">' + icon('utensils', 16) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(bt.menu) + '</span></div>' : '') +
             '<div class="row" style="margin-top:10px;justify-content:center;">' +
-              '<button type="button" class="btn btn-gold" data-action="reveal-next">Afslør ' + total + '. pladsen →</button>' +
+              '<button type="button" class="btn btn-gold" data-action="reveal-next">Afslør ' + (res.ranked[total - 1].isTied ? 'delt ' : '') + res.ranked[total - 1].rank + '. pladsen →</button>' +
               '<button type="button" class="btn btn-dark-ghost" data-action="reveal-all">Vis alle</button>' +
             '</div>' +
           '</div>';
       } else if (!showAll && step >= 1 && step <= total) {
-        var place = total - step + 1;
-        var w = res.ranked[place - 1];
-        var isWinner = place === 1;
+        var idxCur = total - step;
+        var w = res.ranked[idxCur];
+        var isWinner = w.rank === 1;
+        var placeBadge = isWinner
+          ? (w.isTied ? '🏆 Delt 1. plads – Aftenens Vindere' : '🏆 1. plads – Aftenens Vinder')
+          : (w.isTied ? 'Delt ' + w.rank + '. plads' : w.rank + '. plads');
+        var nextW = idxCur > 0 ? res.ranked[idxCur - 1] : null;
+        var nextBtnLabel = !nextW
+          ? 'Se Aftenens Kåringer →'
+          : (nextW.rank === 1
+              ? (nextW.isTied ? 'Afslør delt 1. plads (Vinder!) →' : 'Afslør 1. pladsen (Vinderen!) →')
+              : (nextW.isTied ? 'Afslør delt ' + nextW.rank + '. plads →' : 'Afslør ' + nextW.rank + '. pladsen →'));
         body = '' +
           '<div class="reveal-card ' + (isWinner ? 'winner' : '') + ' stack">' +
             '<div class="row-between">' +
               '<span class="badge ' + (isWinner ? 'badge-gold' : 'badge-gray') + '" style="font-size:13px;padding:5px 12px;">' +
-                (isWinner ? '🏆 1. plads – Aftenens Vinder' : place + '. plads') +
+                placeBadge +
               '</span>' +
               '<span class="small" style="color:#D6CCD0;">Var skjult som <strong>Vin #' + w.order_index + '</strong></span>' +
             '</div>' +
@@ -3494,7 +3522,7 @@
                 '<button type="button" class="btn btn-dark-ghost btn-sm" data-action="reveal-all">Vis alle</button>' +
               '</div>' +
               '<button type="button" class="btn btn-gold" data-action="reveal-next">' +
-                (place > 2 ? 'Afslør ' + (place - 1) + '. pladsen →' : place === 2 ? 'Afslør 1. pladsen (Vinderen!) →' : 'Se Aftenens Kåringer →') +
+                nextBtnLabel +
               '</button>' +
             '</div>' +
           '</div>';
@@ -3507,9 +3535,9 @@
             '</div>' +
             '<div class="grid-3">' +
               '<div class="reveal-card winner stack-sm">' +
-                '<div class="small" style="color:var(--gold-bright);font-weight:700;text-transform:uppercase;">Aftenens Vinder</div>' +
-                '<h3 style="font-size:18px;color:#FFF;">' + escapeHtml(res.winner ? res.winner.name : '–') + '</h3>' +
-                '<div class="small" style="color:#D6CCD0;">Medbragt af ' + escapeHtml(res.winner ? res.winner.broughtBy : '–') + ' • ' + (res.winner ? fmtScore(res.winner.avg, scale) + '/' + scale : '') + '</div>' +
+                '<div class="small" style="color:var(--gold-bright);font-weight:700;text-transform:uppercase;">' + (res.winners && res.winners.length > 1 ? 'Aftenens Vindere (Delt 1. plads)' : 'Aftenens Vinder') + '</div>' +
+                '<h3 style="font-size:18px;color:#FFF;">' + escapeHtml(res.winners && res.winners.length ? res.winners.map(function (x) { return x.name; }).join(' & ') : '–') + '</h3>' +
+                '<div class="small" style="color:#D6CCD0;">Medbragt af ' + escapeHtml(res.winners && res.winners.length ? res.winners.map(function (x) { return x.broughtBy; }).join(' & ') : '–') + ' • ' + (res.winner ? fmtScore(res.winner.avg, scale) + '/' + scale : '') + '</div>' +
               '</div>' +
               '<div class="reveal-card stack-sm">' +
                 '<div class="small" style="color:#6EE7B7;font-weight:700;text-transform:uppercase;">Bedst til prisen</div>' +
