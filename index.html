@@ -985,6 +985,40 @@
       color: #FFFFFF;
       border-color: var(--primary);
     }
+    .participant-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .participant-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #FFFFFF;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s ease;
+    }
+    .participant-chip:hover {
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+    .participant-chip.selected {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .participant-chip input[type="checkbox"] {
+      accent-color: var(--primary);
+      margin: 0;
+      cursor: pointer;
+    }
     .wine-slot-row {
       display: grid;
       grid-template-columns: 36px 1fr 1fr 1fr;
@@ -1476,6 +1510,62 @@
 
     function getTasting(id) {
       return state.tastings.find(function (t) { return t.id === id; }) || null;
+    }
+
+    function getTastingParticipantIds(t) {
+      if (t && Array.isArray(t.participant_member_ids)) {
+        return t.participant_member_ids;
+      }
+      if (t && t.id) {
+        try {
+          var raw = localStorage.getItem('vv_tasting_participants_' + t.id);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        } catch (e) {}
+      }
+      return state.members.map(function (m) { return m.id; });
+    }
+
+    async function saveTastingParticipants(tastingId, memberIds) {
+      if (!tastingId || !Array.isArray(memberIds)) return;
+      try {
+        localStorage.setItem('vv_tasting_participants_' + tastingId, JSON.stringify(memberIds));
+      } catch (e) {}
+      try {
+        await sb.from('tastings').update({ participant_member_ids: memberIds }).eq('id', tastingId);
+      } catch (e) {}
+    }
+
+    function buildParticipantPickerHtml(selectedIds, inputName, badgeId, toggleAllAction, toggleNoneAction) {
+      var selSet = {};
+      (selectedIds || []).forEach(function (id) { selSet[id] = true; });
+      var totalMembers = state.members.length;
+      var selectedCount = state.members.filter(function (m) { return selSet[m.id]; }).length;
+      return '' +
+        '<div class="field">' +
+          '<div class="row-between">' +
+            '<label>Deltagere fra klubben <span class="badge badge-primary" id="' + badgeId + '" style="margin-left:4px;">' + selectedCount + ' / ' + totalMembers + '</span></label>' +
+            '<div class="row" style="gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11.5px;" data-action="' + toggleAllAction + '">Vælg alle</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11.5px;" data-action="' + toggleNoneAction + '">Fravælg alle</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card-soft participant-grid">' +
+            (state.members.length === 0
+              ? '<span class="small muted">Ingen medlemmer i klubben endnu.</span>'
+              : state.members.map(function (m) {
+                  var checked = Boolean(selSet[m.id]);
+                  return '' +
+                    '<label class="participant-chip ' + (checked ? 'selected' : '') + '">' +
+                      '<input type="checkbox" name="' + inputName + '" value="' + m.id + '" data-participant-badge="' + badgeId + '"' + (checked ? ' checked' : '') + ' />' +
+                      '<span>' + escapeHtml(m.display_name) + '</span>' +
+                    '</label>';
+                }).join('')) +
+          '</div>' +
+          '<p class="small muted" style="font-size:11.5px;">Gæster uden konto kan altid deltage via QR-kode uanset valg herover.</p>' +
+        '</div>';
     }
 
     function getCalendarEvent(id) {
@@ -3161,6 +3251,10 @@
                   '<span class="small muted">' + escapeHtml(t.tasting_date) + ' • Skala 1–' + scale + ' • ' + (t.wines || []).length + ' flasker</span>' +
                 '</div>' +
                 '<h1 style="font-size:26px;color:var(--primary);">' + escapeHtml(t.title) + '</h1>' +
+                (function () {
+                  var opNames = getTastingParticipantIds(t).map(function (id) { return getMemberById(id).display_name; }).filter(Boolean);
+                  return opNames.length ? '<div class="small muted" style="margin-top:4px;">' + icon('users', 13) + ' <strong>Deltagere (' + opNames.length + '):</strong> ' + escapeHtml(opNames.join(', ')) + '</div>' : '';
+                })() +
               '</div>' +
               '<div class="row">' +
                 '<button type="button" class="btn btn-outline btn-sm" data-action="open-qr-modal" data-tasting="' + t.id + '">' + icon('qr', 14) + ' Invitér / QR</button>' +
@@ -3277,7 +3371,10 @@
         (w.ratings || []).forEach(function (r) { voters[r.member_id || r.guest_session_id] = true; });
       });
       var totalVoters = Object.keys(voters).length;
-      var pct = Math.min(100, Math.round((totalVoters / Math.max(state.members.length, 1)) * 100));
+      var blindParticipantIds = getTastingParticipantIds(bt);
+      var blindParticipantNames = blindParticipantIds.map(function (id) { return getMemberById(id).display_name; }).filter(Boolean);
+      var expectedVoters = Math.max(blindParticipantIds.length, 1);
+      var pct = Math.min(100, Math.round((totalVoters / expectedVoters) * 100));
 
       return '' +
         '<div class="container stack">' +
@@ -3303,6 +3400,7 @@
               '<span class="small muted">' + escapeHtml(bt.tasting_date) + ' • Skala 1–' + scale + '</span>' +
             '</div>' +
             '<h1 style="font-size:26px;color:var(--primary);">' + escapeHtml(bt.title) + '</h1>' +
+            (blindParticipantNames.length ? '<div class="small muted">' + icon('users', 13) + ' <strong>Deltagere (' + blindParticipantNames.length + '):</strong> ' + escapeHtml(blindParticipantNames.join(', ')) + '</div>' : '') +
             '<div class="food-banner">' +
               '<div class="row" style="align-items:flex-start;flex:1;">' +
                 icon('utensils', 18) +
@@ -3336,7 +3434,7 @@
 
               '<div style="background:rgba(0,0,0,0.24);border-radius:12px;padding:12px 14px;">' +
                 '<div class="row-between small" style="margin-bottom:6px;">' +
-                  '<span><strong>' + totalVoters + ' deltagere</strong> har stemt</span>' +
+                  '<span><strong>' + totalVoters + ' af ' + blindParticipantIds.length + ' deltagere</strong> har stemt</span>' +
                   '<span>' + pct + '%</span>' +
                 '</div>' +
                 '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div>' +
@@ -3477,7 +3575,7 @@
             '<p style="color:#D6CCD0;">Stemmerne fra <strong>' + res.participantCount + ' deltagere</strong> på <strong>' + total + ' skjulte flasker</strong> er talt op.</p>' +
             (bt.menu ? '<div class="reveal-food">' + icon('utensils', 16) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(bt.menu) + '</span></div>' : '') +
             '<div class="row" style="margin-top:10px;justify-content:center;">' +
-              '<button type="button" class="btn btn-gold" data-action="reveal-next">Afslør ' + (res.ranked[total - 1].isTied ? 'delt ' : '') + res.ranked[total - 1].rank + '. pladsen →</button>' +
+              '<button type="button" class="btn btn-gold" data-action="reveal-next">Afslør ' + (res.ranked[total - 1].isTied ? 'delt ' + res.ranked[total - 1].rank + '. plads' : res.ranked[total - 1].rank + '. pladsen') + ' →</button>' +
               '<button type="button" class="btn btn-dark-ghost" data-action="reveal-all">Vis alle</button>' +
             '</div>' +
           '</div>';
@@ -3778,6 +3876,15 @@
       if (scaleEl) d.scale = parseInt(scaleEl.value, 10) || 10;
       if (menuEl) d.menu = menuEl.value;
 
+      var pChecks = document.querySelectorAll('input[name="nt-participant"]');
+      if (pChecks.length) {
+        var pIds = [];
+        for (var pi = 0; pi < pChecks.length; pi++) {
+          if (pChecks[pi].checked) pIds.push(pChecks[pi].value);
+        }
+        d.participantIds = pIds;
+      }
+
       var arr = [];
       for (var i = 0; i < d.wineCount; i++) {
         var existing = d.wines[i] || {};
@@ -3883,6 +3990,7 @@
               '</select>' +
             '</div>' +
           '</div>' +
+          buildParticipantPickerHtml(d.participantIds, 'nt-participant', 'nt-participant-badge', 'nt-participants-all', 'nt-participants-none') +
           '<div class="field">' +
             '<label>Aftenens menu / mad (valgfri)</label>' +
             '<textarea class="textarea" id="nt-menu" placeholder="F.eks. Braiserede svinekæber, trøffelrisotto og modne oste...">' + escapeHtml(d.menu) + '</textarea>' +
@@ -3919,6 +4027,7 @@
         hostMemberId: me ? me.id : (state.members[0] ? state.members[0].id : ''),
         scale: state.club.default_rating_scale || 10,
         menu: '',
+        participantIds: state.members.map(function (m) { return m.id; }),
         wineCount: 4,
         wines: []
       };
@@ -4240,6 +4349,7 @@
                 '<option value="5"' + (curScale === 5 ? ' selected' : '') + '>1 – 5</option>' +
               '</select></div>' +
             '</div>' +
+            buildParticipantPickerHtml(getTastingParticipantIds(t), 'edit-participant', 'edit-participant-badge', 'edit-participants-all', 'edit-participants-none') +
             '<div class="field"><label>Aftenens menu / mad</label><textarea class="textarea" name="menu">' + escapeHtml(t.menu || '') + '</textarea></div>' +
           '</div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">' + icon('check', 15) + ' Gem ændringer</button></div>' +
@@ -4398,7 +4508,7 @@
         '<div class="modal-header">' +
           '<h3>' + escapeHtml(state.club.name) + ' – Invitér ved bordet</h3>' +
           '<div class="row">' +
-            '<button type="button" class="btn btn-sm ' + (isFs ? 'btn-gold' : 'btn-outline') + '" data-action="toggle-qr-fullscreen" data-tasting="' + t.id + '">' + icon('expand', 13) + ' ' + (isFs ? 'Afslut fuldskærm' : 'Fuldskærm (TV / Bord)') + '</button>' +
+            '<button type="button" class="btn btn-sm ' + (isFs ? 'btn-gold' : 'btn-outline') + '" data-action="toggle-qr-fullscreen" data-tasting="' + t.id + '">' + icon('expand', 13) + ' ' + (isFs ? 'Afslut fuldskærm' : 'Forstør') + '</button>' +
             '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
           '</div>' +
         '</div>' +
@@ -4850,6 +4960,11 @@
           return;
         }
         await sb.from('calendar_events').update({ linked_tasting_id: newT.data.id }).eq('id', sev.id);
+        var yesIds = (sev.rsvps || []).filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
+        if (yesIds.length) {
+          if (sev.host_member_id && yesIds.indexOf(sev.host_member_id) === -1) yesIds.push(sev.host_member_id);
+          await saveTastingParticipants(newT.data.id, yesIds);
+        }
         state.activeTastingId = newT.data.id;
         if (mode === 'blind') {
           state.activeBlindTastingId = newT.data.id;
@@ -4880,6 +4995,27 @@
         syncDraftFromDom();
         state.newTastingDraft.wineCount = Math.max(1, Math.min(15, parseInt(btn.dataset.count, 10) || 4));
         updateNewTastingSlotsInPlace();
+      } else if (action === 'nt-participants-all' || action === 'nt-participants-none') {
+        var selectAll = action === 'nt-participants-all';
+        var ntChecks = document.querySelectorAll('input[name="nt-participant"]');
+        for (var nci = 0; nci < ntChecks.length; nci++) {
+          ntChecks[nci].checked = selectAll;
+          var chip = ntChecks[nci].closest('.participant-chip');
+          if (chip) chip.classList.toggle('selected', selectAll);
+        }
+        var ntBadge = document.getElementById('nt-participant-badge');
+        if (ntBadge) ntBadge.textContent = (selectAll ? ntChecks.length : 0) + ' / ' + state.members.length;
+        syncDraftFromDom();
+      } else if (action === 'edit-participants-all' || action === 'edit-participants-none') {
+        var editAll = action === 'edit-participants-all';
+        var edChecks = document.querySelectorAll('input[name="edit-participant"]');
+        for (var eci = 0; eci < edChecks.length; eci++) {
+          edChecks[eci].checked = editAll;
+          var edChip = edChecks[eci].closest('.participant-chip');
+          if (edChip) edChip.classList.toggle('selected', editAll);
+        }
+        var edBadge = document.getElementById('edit-participant-badge');
+        if (edBadge) edBadge.textContent = (editAll ? edChecks.length : 0) + ' / ' + state.members.length;
       } else if (action === 'nt-fill-samples') {
         syncDraftFromDom();
         var cnt = state.newTastingDraft.wineCount;
@@ -4966,6 +5102,7 @@
           return;
         }
 
+        await saveTastingParticipants(createdId, d.participantIds || []);
         closeModal();
         state.activeTastingId = createdId;
         if (d.mode === 'blind') {
@@ -5229,6 +5366,18 @@
       } else if (e.target.id === 'archive-sort-select') {
         state.archiveSort = e.target.value;
         render();
+      } else if (e.target.dataset && e.target.dataset.participantBadge) {
+        var chipEl = e.target.closest('.participant-chip');
+        if (chipEl) chipEl.classList.toggle('selected', e.target.checked);
+        var bId = e.target.dataset.participantBadge;
+        var bEl = document.getElementById(bId);
+        if (bEl) {
+          var allBoxes = document.querySelectorAll('input[name="' + e.target.name + '"]');
+          var cntChecked = 0;
+          for (var ci = 0; ci < allBoxes.length; ci++) { if (allBoxes[ci].checked) cntChecked++; }
+          bEl.textContent = cntChecked + ' / ' + state.members.length;
+        }
+        if (e.target.name === 'nt-participant') syncDraftFromDom();
       }
     });
 
@@ -5499,6 +5648,8 @@
         }).eq('id', form.dataset.tasting);
         if (tdRes.error) showToast('Fejl: ' + tdRes.error.message, { type: 'error' });
         else {
+          var editPIds = fd.getAll('edit-participant');
+          await saveTastingParticipants(form.dataset.tasting, editPIds);
           closeModal();
           showToast('Smagningen er opdateret!', { type: 'success' });
           await refreshActiveClub();
