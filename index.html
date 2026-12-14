@@ -25,6 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="https://js.stripe.com/v3/"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --bg: #FAF8F5;
@@ -1333,7 +1334,9 @@
         users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
         expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
         play: '<polygon points="6 3 20 12 6 21 6 3"/>',
-        list: '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>'
+        list: '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
+        upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+        download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>'
       };
       return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;pointer-events:none;">' + (map[name] || '') + '</svg>';
     }
@@ -1409,6 +1412,7 @@
       selectedCalendarDate: TODAY_ISO,
       newTastingDraft: null,
       calendarDraft: null,
+      importDraft: null,
       // Gæste-smagning (?join=KODE) & Klub-invitation (?invite=KODE)
       guestJoinCode: null,
       guestSessionId: null,
@@ -3030,9 +3034,12 @@
 
       return '' +
         '<div class="container stack">' +
-          '<div>' +
-            '<h1 style="font-size:30px;color:var(--primary);">Historik</h1>' +
-            '<p class="muted small">Alle afsluttede smagninger og tidligere vine for ' + escapeHtml(state.club.name) + '</p>' +
+          '<div class="row-between">' +
+            '<div>' +
+              '<h1 style="font-size:30px;color:var(--primary);">Historik</h1>' +
+              '<p class="muted small">Alle afsluttede smagninger og tidligere vine for ' + escapeHtml(state.club.name) + '</p>' +
+            '</div>' +
+            (isAdmin() ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-import-history">' + icon('upload', 14) + ' Importer historik (Excel/CSV)' + (!isClubPro() ? ' <span class="badge badge-gold" style="margin-left:2px;">Pro</span>' : '') + '</button>' : '') +
           '</div>' +
 
           (function () {
@@ -3055,8 +3062,9 @@
               '<p class="small muted">Klik på en afsluttet smagning for at se fuld historik, individuelle stemmer og madnoter</p>' +
             '</div>' +
             (archivedTastings.length === 0 ? '' +
-              '<div class="card-soft" style="text-align:center;padding:24px;">' +
-                '<p class="muted small">Ingen afsluttede smagninger i historikken endnu. Når en aktiv smagning afsluttes, lander den her.</p>' +
+              '<div class="card-soft stack-sm" style="text-align:center;padding:24px;align-items:center;">' +
+                '<p class="muted small">Ingen afsluttede smagninger i historikken endnu. Når en aktiv smagning afsluttes, lander den her – eller du kan importere klubbens tidligere smagninger fra Excel/CSV.</p>' +
+                (isAdmin() ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-import-history">' + icon('upload', 14) + ' Importer historik fra Excel / CSV' + (!isClubPro() ? ' <span class="badge badge-gold" style="margin-left:2px;">Pro</span>' : '') + '</button>' : '') +
               '</div>'
             : '' +
               '<div class="stack-sm">' +
@@ -3770,6 +3778,7 @@
       destroyStripeCheckout();
       state.qrFullscreen = false;
       state.calendarDraft = null;
+      state.importDraft = null;
       var root = document.getElementById('modal-root');
       root.classList.add('hidden');
       root.innerHTML = '';
@@ -3857,6 +3866,679 @@
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
           '<button type="button" class="btn btn-danger-solid" data-action="delete-cal-event" data-event="' + ev.id + '">' + icon('trash', 14) + ' Ja, slet begivenhed</button>' +
         '</div>');
+    }
+
+
+    // =========================================================================
+    // HISTORIK-IMPORT (EXCEL / CSV SKABELON, PREVIEW & SUPABASE IMPORT)
+    // =========================================================================
+    function buildTemplateRowsForClub() {
+      var memberCols = state.members.length
+        ? state.members.map(function (m) { return m.display_name; })
+        : ['Anders', 'Chris', 'Mette'];
+      var hostName = memberCols[0] || 'Anders';
+      var secondName = memberCols[1] || hostName;
+      var scale = state.club ? (state.club.default_rating_scale || 10) : 10;
+      var s1 = scale === 100 ? 91 : (scale === 5 ? 4.5 : 8.5);
+      var s2 = scale === 100 ? 88 : (scale === 5 ? 4.0 : 8.0);
+      var s3 = scale === 100 ? 94 : (scale === 5 ? 5.0 : 9.0);
+
+      var headers = [
+        'Dato', 'Smagning', 'Tilstand', 'Skala', 'Vært', 'Menu',
+        'Vinnavn', 'Producent', 'Årgang', 'Region', 'Drue', 'Type', 'Pris', 'Medbragt_af', 'Madnote'
+      ].concat(memberCols);
+
+      var sample1 = [
+        '2025-11-14', 'Barolo & Piemonte Aften', 'Blind', scale, hostName, 'Braiserede svinekæber & trøffelrisotto',
+        'Barolo Serralunga d’Alba', 'Fontanafredda', '2019', 'Piemonte, Italien', 'Nebbiolo', 'Rød', 279, hostName, 'Svamperisotto'
+      ];
+      var sample2 = [
+        '2025-11-14', 'Barolo & Piemonte Aften', 'Blind', scale, hostName, 'Braiserede svinekæber & trøffelrisotto',
+        'Barbaresco Rabajà', 'Produttori del Barbaresco', '2018', 'Piemonte, Italien', 'Nebbiolo', 'Rød', 349, secondName, 'Braiserede svinekæber'
+      ];
+      var sample3 = [
+        '2025-09-20', 'Bourgogne & Champagne', 'Åben', scale, secondName, 'Stegt pighvar med brunet smør',
+        'Meursault Les Narvaux', 'Domaine Vincent Girardin', '2021', 'Bourgogne, Frankrig', 'Chardonnay', 'Hvid', 485, secondName, 'Stegt pighvar'
+      ];
+
+      memberCols.forEach(function (_, idx) {
+        sample1.push(idx % 2 === 0 ? s1 : s2);
+        sample2.push(idx % 2 === 0 ? s3 : s1);
+        sample3.push(idx % 2 === 0 ? s2 : s3);
+      });
+
+      return { headers: headers, rows: [sample1, sample2, sample3], memberCols: memberCols };
+    }
+
+    function downloadImportTemplateXlsx() {
+      var tpl = buildTemplateRowsForClub();
+      if (typeof window.XLSX === 'undefined') {
+        downloadImportTemplateCsv();
+        return;
+      }
+      var wb = window.XLSX.utils.book_new();
+      var aoa = [tpl.headers].concat(tpl.rows);
+      var ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = tpl.headers.map(function (h, idx) {
+        if (idx === 1 || idx === 5 || idx === 6) return { wch: 26 };
+        if (idx >= 7 && idx <= 10 || idx === 14) return { wch: 20 };
+        return { wch: 14 };
+      });
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Smagninger');
+
+      var guideAoa = [
+        ['Kolonne', 'Påkrævet?', 'Beskrivelse & eksempel'],
+        ['Dato', 'Ja', 'Dato for smagningen, f.eks. 2025-11-14 eller 14-11-2025. Vine med samme Dato + Smagning samles i én smagning.'],
+        ['Smagning', 'Ja', 'Titel eller tema på smagningen, f.eks. "Barolo & Piemonte Aften".'],
+        ['Tilstand', 'Valgfri', '"Blind" eller "Åben" (standard er Blind).'],
+        ['Skala', 'Valgfri', 'Karakterskala: 10, 100 eller 5 (standard er klubbens skala).'],
+        ['Vært', 'Valgfri', 'Navnet på aftenens vært (matches med klubbens medlemmer eller oprettes som profil).'],
+        ['Menu', 'Valgfri', 'Aftenens overordnede menu / retter.'],
+        ['Vinnavn', 'Ja', 'Navnet på vinen, f.eks. "Barolo Serralunga d’Alba".'],
+        ['Producent', 'Valgfri', 'Vinhus / producent, f.eks. "Fontanafredda".'],
+        ['Årgang', 'Valgfri', 'Årgang som tal eller tekst, f.eks. 2019 (eller NV).'],
+        ['Region', 'Valgfri', 'Land eller vinområde, f.eks. "Piemonte, Italien".'],
+        ['Drue', 'Valgfri', 'Druesort(er), f.eks. "Nebbiolo".'],
+        ['Type', 'Valgfri', 'Rød, Hvid, Rosé, Bobler eller Dessert (standard er Rød).'],
+        ['Pris', 'Valgfri', 'Flaskepris i kroner (tal), f.eks. 279.'],
+        ['Medbragt_af', 'Valgfri', 'Navnet på medlemmet der medbragte flasken.'],
+        ['Madnote', 'Valgfri', 'Hvad der blev spist til den specifikke vin.'],
+        ['[Medlemsnavn]', 'Valgfri', 'Alle ekstra kolonner (f.eks. ' + tpl.memberCols.join(', ') + ') tolkes som medlemmernes karakterer. Tilføj blot flere kolonner med navne!']
+      ];
+      var wsGuide = window.XLSX.utils.aoa_to_sheet(guideAoa);
+      wsGuide['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 78 }];
+      window.XLSX.utils.book_append_sheet(wb, wsGuide, 'Vejledning');
+
+      var safeClub = String(state.club ? state.club.name : 'VinoVinum').replace(/[^a-zA-Z0-9æøåÆØÅ_-]+/g, '-');
+      window.XLSX.writeFile(wb, safeClub + '-Historik-Skabelon.xlsx');
+      showToast('Excel-skabelon downloadet!', { type: 'success' });
+    }
+
+    function downloadImportTemplateCsv() {
+      var tpl = buildTemplateRowsForClub();
+      var lines = [tpl.headers].concat(tpl.rows).map(function (row) {
+        return row.map(function (cell) {
+          var str = cell === null || cell === undefined ? '' : String(cell);
+          if (str.indexOf(';') !== -1 || str.indexOf('"') !== -1 || str.indexOf('\n') !== -1) {
+            return '"' + str.replace(/"/g, '""') + '"';
+          }
+          return str;
+        }).join(';');
+      });
+      var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      var safeClub = String(state.club ? state.club.name : 'VinoVinum').replace(/[^a-zA-Z0-9æøåÆØÅ_-]+/g, '-');
+      a.download = safeClub + '-Historik-Skabelon.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSV-skabelon downloadet!', { type: 'success' });
+    }
+
+    function normalizeImportDate(raw) {
+      if (raw === null || raw === undefined || raw === '') return TODAY_ISO;
+      if (typeof raw === 'number' && typeof window.XLSX !== 'undefined' && window.XLSX.SSF) {
+        var dc = window.XLSX.SSF.parse_date_code(raw);
+        if (dc && dc.y && dc.m && dc.d) {
+          return String(dc.y).padStart(4, '0') + '-' + String(dc.m).padStart(2, '0') + '-' + String(dc.d).padStart(2, '0');
+        }
+      }
+      var s = String(raw).trim();
+      var isoMatch = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+      if (isoMatch) {
+        return isoMatch[1] + '-' + isoMatch[2].padStart(2, '0') + '-' + isoMatch[3].padStart(2, '0');
+      }
+      var dkMatch = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+      if (dkMatch) {
+        var yr = dkMatch[3].length === 2 ? ('20' + dkMatch[3]) : dkMatch[3];
+        return yr + '-' + dkMatch[2].padStart(2, '0') + '-' + dkMatch[1].padStart(2, '0');
+      }
+      return null;
+    }
+
+    function parseImportNumber(raw) {
+      if (raw === null || raw === undefined) return null;
+      if (typeof raw === 'number') return isNaN(raw) ? null : raw;
+      var s = String(raw).trim();
+      if (!s || s === '-' || s === '–') return null;
+      s = s.replace(/kr\.?/gi, '').replace(/\s+/g, '').replace(',', '.');
+      var n = parseFloat(s);
+      return isNaN(n) ? null : n;
+    }
+
+    function normalizeWineType(raw) {
+      var s = String(raw || '').trim().toLowerCase();
+      if (!s) return 'Rød';
+      if (s.indexOf('hvid') !== -1 || s === 'white') return 'Hvid';
+      if (s.indexOf('ros') !== -1) return 'Rosé';
+      if (s.indexOf('boble') !== -1 || s.indexOf('champagne') !== -1 || s.indexOf('sparkling') !== -1 || s.indexOf('cava') !== -1 || s.indexOf('cremant') !== -1 || s.indexOf('crémant') !== -1) return 'Bobler';
+      if (s.indexOf('dessert') !== -1 || s.indexOf('sød') !== -1 || s.indexOf('port') !== -1) return 'Dessert';
+      return 'Rød';
+    }
+
+    function mapHeaderKey(h) {
+      var k = String(h || '').trim().toLowerCase().replace(/\s+/g, '_');
+      if (k === 'dato' || k === 'date' || k === 'smagningsdato') return 'date';
+      if (k === 'smagning' || k === 'smagningstitel' || k === 'titel' || k === 'title' || k === 'tema') return 'title';
+      if (k === 'tilstand' || k === 'mode' || k === 'smagningstype') return 'mode';
+      if (k === 'skala' || k === 'scale' || k === 'karakterskala') return 'scale';
+      if (k === 'vært' || k === 'vaert' || k === 'host') return 'host';
+      if (k === 'menu' || k === 'mad' || k === 'aftenens_menu') return 'menu';
+      if (k === 'vinnavn' || k === 'vin' || k === 'name' || k === 'wine' || k === 'wine_name') return 'wineName';
+      if (k === 'producent' || k === 'producer' || k === 'vinmager') return 'producer';
+      if (k === 'årgang' || k === 'aargang' || k === 'vintage' || k === 'år' || k === 'aar') return 'vintage';
+      if (k === 'region' || k === 'land' || k === 'område' || k === 'omraade') return 'region';
+      if (k === 'drue' || k === 'druer' || k === 'grape') return 'grape';
+      if (k === 'type' || k === 'vintype' || k === 'wine_type' || k === 'farve') return 'wineType';
+      if (k === 'pris' || k === 'price' || k === 'pris_kr') return 'price';
+      if (k === 'medbragt_af' || k === 'medbragt' || k === 'brought_by' || k === 'ejer') return 'broughtBy';
+      if (k === 'madnote' || k === 'spist_til' || k === 'food_note' || k === 'parring') return 'foodNote';
+      return null;
+    }
+
+    function parseImportSpreadsheet(file) {
+      if (typeof window.XLSX === 'undefined') {
+        showToast('Excel-biblioteket kunne ikke indlæses. Tjek internetforbindelsen.', { type: 'error' });
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        try {
+          var data = new Uint8Array(ev.target.result);
+          var wb = window.XLSX.read(data, { type: 'array' });
+          var sheetName = wb.SheetNames.find(function (n) { return n.toLowerCase() === 'smagninger'; }) || wb.SheetNames[0];
+          var ws = wb.Sheets[sheetName];
+          var rawRows = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+          if (!rawRows || !rawRows.length) {
+            state.importDraft = {
+              fileName: file.name,
+              errors: ['Filen ser ud til at være tom (ingen datarækker fundet).'],
+              tastings: [],
+              totalWines: 0,
+              totalRatings: 0,
+              memberColumns: [],
+              unknownMembers: [],
+              createMissingMembers: true,
+              importing: false
+            };
+            renderImportHistoryModal();
+            return;
+          }
+
+          var firstKeys = Object.keys(rawRows[0]);
+          var colMap = {};
+          var memberColumns = [];
+          firstKeys.forEach(function (origKey) {
+            if (!origKey || origKey.indexOf('__EMPTY') === 0) return;
+            var mapped = mapHeaderKey(origKey);
+            if (mapped) colMap[origKey] = mapped;
+            else memberColumns.push(origKey.trim());
+          });
+
+          var errors = [];
+          var tastingMap = {};
+          var tastingOrder = [];
+          var referencedNames = {};
+          var totalWines = 0;
+          var totalRatings = 0;
+          var defaultScale = state.club ? (state.club.default_rating_scale || 10) : 10;
+
+          rawRows.forEach(function (r, idx) {
+            var rowNum = idx + 2;
+            var getVal = function (field) {
+              for (var k in colMap) {
+                if (colMap[k] === field) return r[k];
+              }
+              return '';
+            };
+
+            var wineName = String(getVal('wineName') || '').trim();
+            var title = String(getVal('title') || '').trim();
+            var rawDate = getVal('date');
+
+            // Spring helt tomme rækker over
+            var hasAnyValue = Object.keys(r).some(function (k) { return String(r[k] || '').trim() !== ''; });
+            if (!hasAnyValue) return;
+
+            if (!wineName) {
+              errors.push('Række ' + rowNum + ': Mangler "Vinnavn".');
+              return;
+            }
+            if (!title) {
+              title = 'Importeret smagning';
+            }
+            var isoDate = normalizeImportDate(rawDate);
+            if (!isoDate) {
+              errors.push('Række ' + rowNum + ' (' + wineName + '): Ugyldig dato "' + rawDate + '". Brug f.eks. 2025-11-14.');
+              return;
+            }
+
+            var rawMode = String(getVal('mode') || '').trim().toLowerCase();
+            var mode = (rawMode === 'åben' || rawMode === 'aben' || rawMode === 'open') ? 'open' : 'blind';
+            var scaleVal = parseInt(getVal('scale'), 10);
+            var scale = (scaleVal === 100 || scaleVal === 5 || scaleVal === 10) ? scaleVal : defaultScale;
+            var hostName = String(getVal('host') || '').trim();
+            var menu = String(getVal('menu') || '').trim();
+            var producer = String(getVal('producer') || '').trim();
+            var vintage = String(getVal('vintage') || '').trim();
+            var region = String(getVal('region') || '').trim();
+            var grape = String(getVal('grape') || '').trim();
+            var wineType = normalizeWineType(getVal('wineType'));
+            var price = parseImportNumber(getVal('price'));
+            var broughtBy = String(getVal('broughtBy') || '').trim();
+            var foodNote = String(getVal('foodNote') || '').trim();
+
+            if (hostName) referencedNames[hostName.toLowerCase()] = hostName;
+            if (broughtBy) referencedNames[broughtBy.toLowerCase()] = broughtBy;
+
+            var ratings = [];
+            memberColumns.forEach(function (mCol) {
+              // Find original key matching mCol
+              var rawScore = null;
+              for (var rk in r) {
+                if (rk.trim() === mCol) { rawScore = r[rk]; break; }
+              }
+              var num = parseImportNumber(rawScore);
+              if (num !== null) {
+                if (num < 0 || num > scale) {
+                  errors.push('Række ' + rowNum + ' (' + wineName + '): Karakter ' + num + ' for "' + mCol + '" er uden for skala 1–' + scale + '.');
+                } else {
+                  ratings.push({ memberName: mCol, score: num });
+                  referencedNames[mCol.toLowerCase()] = mCol;
+                  totalRatings++;
+                }
+              }
+            });
+
+            var tKey = isoDate + '||' + title.toLowerCase();
+            if (!tastingMap[tKey]) {
+              tastingMap[tKey] = {
+                date: isoDate,
+                title: title,
+                mode: mode,
+                scale: scale,
+                hostName: hostName,
+                menu: menu,
+                wines: []
+              };
+              tastingOrder.push(tKey);
+            } else {
+              if (!tastingMap[tKey].hostName && hostName) tastingMap[tKey].hostName = hostName;
+              if (!tastingMap[tKey].menu && menu) tastingMap[tKey].menu = menu;
+            }
+
+            tastingMap[tKey].wines.push({
+              order_index: tastingMap[tKey].wines.length + 1,
+              name: wineName,
+              producer: producer || null,
+              vintage: vintage || null,
+              region: region || null,
+              grape: grape || null,
+              wine_type: wineType,
+              price: price,
+              broughtByName: broughtBy,
+              food_note: foodNote || null,
+              ratings: ratings
+            });
+            totalWines++;
+          });
+
+          var existingLower = {};
+          state.members.forEach(function (m) {
+            existingLower[String(m.display_name || '').trim().toLowerCase()] = m;
+          });
+
+          var unknownMembers = [];
+          Object.keys(referencedNames).forEach(function (lk) {
+            if (!existingLower[lk]) unknownMembers.push(referencedNames[lk]);
+          });
+
+          state.importDraft = {
+            fileName: file.name,
+            errors: errors,
+            tastings: tastingOrder.map(function (k) { return tastingMap[k]; }),
+            totalWines: totalWines,
+            totalRatings: totalRatings,
+            memberColumns: memberColumns,
+            unknownMembers: unknownMembers,
+            createMissingMembers: true,
+            importing: false
+          };
+          renderImportHistoryModal();
+        } catch (err) {
+          state.importDraft = {
+            fileName: file.name,
+            errors: ['Kunne ikke læse filen: ' + (err && err.message ? err.message : 'Ugyldigt filformat')],
+            tastings: [],
+            totalWines: 0,
+            totalRatings: 0,
+            memberColumns: [],
+            unknownMembers: [],
+            createMissingMembers: true,
+            importing: false
+          };
+          renderImportHistoryModal();
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function renderImportHistoryModal() {
+      var d = state.importDraft;
+      var pro = isClubPro();
+      var hasPreview = Boolean(d);
+      var hasErrors = d && d.errors && d.errors.length > 0;
+      var canCommit = d && !hasErrors && d.tastings.length > 0 && d.totalWines > 0 && !d.importing;
+
+      var previewHtml = '';
+      if (hasPreview) {
+        previewHtml = '' +
+          '<div class="stack-sm" style="padding-top:12px;border-top:1px solid var(--border);">' +
+            '<div class="row-between">' +
+              '<strong style="color:var(--primary);font-size:15px;">Forhåndsvisning: ' + escapeHtml(d.fileName) + '</strong>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="reset-import-draft">Vælg en anden fil</button>' +
+            '</div>' +
+
+            '<div class="grid-4">' +
+              '<div class="card-soft"><div class="kpi-label">Smagninger</div><div class="kpi-value" style="font-size:22px;">' + d.tastings.length + '</div></div>' +
+              '<div class="card-soft"><div class="kpi-label">Vine</div><div class="kpi-value" style="font-size:22px;">' + d.totalWines + '</div></div>' +
+              '<div class="card-soft"><div class="kpi-label">Karakterer</div><div class="kpi-value" style="font-size:22px;">' + d.totalRatings + '</div></div>' +
+              '<div class="card-soft"><div class="kpi-label">Nye profiler</div><div class="kpi-value" style="font-size:22px;">' + d.unknownMembers.length + '</div></div>' +
+            '</div>' +
+
+            (hasErrors ? '' +
+              '<div class="inline-error stack-sm" style="gap:4px;">' +
+                '<strong>Ret følgende i filen før import:</strong>' +
+                d.errors.slice(0, 8).map(function (er) { return '<div>• ' + escapeHtml(er) + '</div>'; }).join('') +
+                (d.errors.length > 8 ? '<div>... og ' + (d.errors.length - 8) + ' flere fejl.</div>' : '') +
+              '</div>'
+            : '') +
+
+            (d.unknownMembers.length > 0 ? '' +
+              '<div class="inline-warn stack-sm" style="gap:8px;">' +
+                '<div><strong>Følgende navne findes ikke i klubben endnu:</strong> ' + escapeHtml(d.unknownMembers.join(', ')) + '</div>' +
+                '<label class="row" style="gap:8px;cursor:pointer;font-weight:600;">' +
+                  '<input type="checkbox" id="import-create-missing-members"' + (d.createMissingMembers ? ' checked' : '') + ' />' +
+                  '<span>Opret automatisk disse som klubprofiler (så deres karakterer og vine bevares, og de kan overtage profilen senere)</span>' +
+                '</label>' +
+              '</div>'
+            : '') +
+
+            (d.tastings.length > 0 ? '' +
+              '<div class="stack-sm">' +
+                d.tastings.map(function (t) {
+                  var allScores = [];
+                  t.wines.forEach(function (w) { w.ratings.forEach(function (r) { allScores.push(r.score); }); });
+                  var tAvg = allScores.length ? (allScores.reduce(function (a, b) { return a + b; }, 0) / allScores.length) : 0;
+                  return '' +
+                    '<div class="card-soft stack-sm" style="gap:8px;">' +
+                      '<div class="row-between">' +
+                        '<div class="row">' +
+                          '<span class="badge ' + (t.mode === 'blind' ? 'badge-solid' : 'badge-primary') + '">' + (t.mode === 'blind' ? 'Blind' : 'Åben') + '</span>' +
+                          '<strong>' + escapeHtml(t.title) + '</strong>' +
+                          '<span class="small muted">' + escapeHtml(formatDateDa(t.date)) + '</span>' +
+                        '</div>' +
+                        '<div class="row">' +
+                          (t.hostName ? '<span class="badge badge-gold">Vært: ' + escapeHtml(t.hostName) + '</span>' : '') +
+                          '<span class="badge badge-gray">' + t.wines.length + ' vine • Gns. ' + (tAvg > 0 ? fmtScore(tAvg, t.scale) : '–') + '/' + t.scale + '</span>' +
+                        '</div>' +
+                      '</div>' +
+                      '<div style="overflow-x:auto;">' +
+                        '<table style="width:100%;border-collapse:collapse;font-size:12.5px;text-align:left;">' +
+                          '<thead>' +
+                            '<tr style="border-bottom:1px solid var(--border-strong);color:var(--text-muted);">' +
+                              '<th style="padding:6px 8px;">#</th>' +
+                              '<th style="padding:6px 8px;">Vin</th>' +
+                              '<th style="padding:6px 8px;">Producent / Årgang</th>' +
+                              '<th style="padding:6px 8px;">Type</th>' +
+                              '<th style="padding:6px 8px;">Pris</th>' +
+                              '<th style="padding:6px 8px;">Medbragt af</th>' +
+                              '<th style="padding:6px 8px;">Karakterer</th>' +
+                            '</tr>' +
+                          '</thead>' +
+                          '<tbody>' +
+                            t.wines.map(function (w) {
+                              var rSummary = w.ratings.length
+                                ? w.ratings.map(function (r) { return escapeHtml(r.memberName) + ': <strong>' + fmtScore(r.score, t.scale) + '</strong>'; }).join(', ')
+                                : '<span class="muted">Ingen</span>';
+                              return '' +
+                                '<tr style="border-bottom:1px solid var(--border);">' +
+                                  '<td style="padding:6px 8px;">' + w.order_index + '</td>' +
+                                  '<td style="padding:6px 8px;"><strong>' + escapeHtml(w.name) + '</strong>' + (w.food_note ? '<div class="small muted">Mad: ' + escapeHtml(w.food_note) + '</div>' : '') + '</td>' +
+                                  '<td style="padding:6px 8px;">' + escapeHtml(w.producer || '–') + (w.vintage ? ' (' + escapeHtml(w.vintage) + ')' : '') + '</td>' +
+                                  '<td style="padding:6px 8px;">' + escapeHtml(w.wine_type) + '</td>' +
+                                  '<td style="padding:6px 8px;">' + fmtPrice(w.price) + '</td>' +
+                                  '<td style="padding:6px 8px;">' + escapeHtml(w.broughtByName || '–') + '</td>' +
+                                  '<td style="padding:6px 8px;">' + rSummary + '</td>' +
+                                '</tr>';
+                            }).join('') +
+                          '</tbody>' +
+                        '</table>' +
+                      '</div>' +
+                    '</div>';
+                }).join('') +
+              '</div>'
+            : '') +
+          '</div>';
+      }
+
+      openModalHtml('' +
+        '<div class="modal-header">' +
+          '<div class="row">' +
+            '<h3>Importer historik fra Excel / CSV</h3>' +
+            (!pro ? '<span class="badge badge-gold">' + icon('crown', 12) + ' Klub Pro</span>' : '') +
+          '</div>' +
+          '<button type="button" class="close-btn" data-action="close-modal">✕</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          (!pro ? '' +
+            '<div class="inline-warn">' +
+              '<strong>Forhåndsvis gratis – gem med Klub Pro:</strong> Du kan hente skabelonen, uploade dit Excel/CSV-ark og se hele forhåndsvisningen gratis. For at gemme smagningerne i klubbens historik kræves et <strong>Klub Pro</strong>-abonnement.' +
+            '</div>'
+          : '') +
+          '<div class="card-soft stack-sm">' +
+            '<div class="row-between">' +
+              '<div>' +
+                '<div class="kpi-label">Trin 1 • Hent klubbens skabelon</div>' +
+                '<p class="small muted" style="margin-top:3px;">Skabelonen er forudfyldt med klubbens medlemmer som karakterkolonner og et vejledningsark.</p>' +
+              '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-primary btn-sm" data-action="download-import-xlsx">' + icon('download', 14) + ' Excel-skabelon (.xlsx)</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-action="download-import-csv">' + icon('download', 14) + ' CSV-skabelon</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="field">' +
+            '<label>Trin 2 • Upload udfyldt Excel- (.xlsx) eller CSV-fil</label>' +
+            '<input type="file" class="input" id="import-history-file" accept=".xlsx,.xls,.csv" style="padding:12px;background:var(--surface-soft);cursor:pointer;" />' +
+            '<span class="small muted">Vine med samme <strong>Dato</strong> og <strong>Smagning</strong> samles automatisk under én smagning i historikken.</span>' +
+          '</div>' +
+
+          previewHtml +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
+          (hasPreview ? '' +
+            '<button type="button" class="btn ' + (pro ? 'btn-primary' : 'btn-gold') + '" data-action="commit-history-import"' + (canCommit ? '' : ' disabled') + '>' +
+              (pro
+                ? (icon('check', 15) + ' ' + (d.importing ? 'Importerer...' : ('Importer ' + d.tastings.length + ' smagninger i historikken')))
+                : (icon('lock', 15) + ' Gem ' + d.tastings.length + ' smagninger i historikken (Klub Pro)')) +
+            '</button>'
+          : '') +
+        '</div>', 'wide');
+    }
+
+    async function commitHistoryImport() {
+      var d = state.importDraft;
+      if (!d || d.importing || (d.errors && d.errors.length) || !d.tastings.length) return;
+      if (!isClubPro()) {
+        showUpgradeModal('import');
+        return;
+      }
+      d.importing = true;
+      renderImportHistoryModal();
+
+      try {
+        // Forsøg først den atomiske Supabase RPC-funktion (håndterer hele importen i én transaktion)
+        var rpcRes = await sb.rpc('import_club_history', {
+          p_club_id: state.club.id,
+          p_create_missing_members: Boolean(d.createMissingMembers),
+          p_tastings: d.tastings
+        });
+
+        if (!rpcRes.error) {
+          var resData = rpcRes.data || {};
+          if (resData.error) {
+            throw new Error(resData.error);
+          }
+          var tCount = resData.imported_tastings || d.tastings.length;
+          var wCount = resData.imported_wines || d.totalWines;
+          closeModal();
+          state.activeTab = 'archive';
+          await refreshActiveClub();
+          showToast('Importerede ' + tCount + ' smagninger og ' + wCount + ' vine i historikken!', { type: 'success', duration: 6000 });
+          return;
+        }
+
+        // Hvis RPC-funktionen endnu ikke er oprettet i Supabase (PGRST202), falder vi tilbage til direkte tabel-indsættelse
+        if (rpcRes.error.code !== 'PGRST202') {
+          throw new Error(rpcRes.error.message);
+        }
+        var memberLookup = {};
+        state.members.forEach(function (m) {
+          memberLookup[String(m.display_name || '').trim().toLowerCase()] = m.id;
+        });
+
+        // 1. Opret evt. manglende medlemsprofiler
+        if (d.createMissingMembers && d.unknownMembers.length > 0) {
+          var newMemberRows = d.unknownMembers.map(function (name) {
+            return {
+              club_id: state.club.id,
+              display_name: name,
+              role: 'member'
+            };
+          });
+          var insMemRes = await sb.from('club_members').insert(newMemberRows).select('*');
+          if (insMemRes.error) {
+            throw new Error('Kunne ikke oprette nye profiler: ' + insMemRes.error.message);
+          }
+          (insMemRes.data || []).forEach(function (m) {
+            memberLookup[String(m.display_name || '').trim().toLowerCase()] = m.id;
+          });
+        }
+
+        var me = getCurrentMember();
+        var fallbackHostId = me ? me.id : (state.members[0] ? state.members[0].id : null);
+        var importedTastingCount = 0;
+        var importedWineCount = 0;
+
+        // 2. Indsæt hver smagning som afsluttet ('archived') + vine + karakterer
+        for (var ti = 0; ti < d.tastings.length; ti++) {
+          var t = d.tastings[ti];
+          var hostId = (t.hostName && memberLookup[t.hostName.toLowerCase()]) || fallbackHostId;
+
+          var participantSet = {};
+          if (hostId) participantSet[hostId] = true;
+          t.wines.forEach(function (w) {
+            if (w.broughtByName && memberLookup[w.broughtByName.toLowerCase()]) {
+              participantSet[memberLookup[w.broughtByName.toLowerCase()]] = true;
+            }
+            w.ratings.forEach(function (r) {
+              var mid = memberLookup[r.memberName.toLowerCase()];
+              if (mid) participantSet[mid] = true;
+            });
+          });
+          var participantIds = Object.keys(participantSet);
+
+          var tIns = await sb.from('tastings').insert({
+            club_id: state.club.id,
+            title: t.title,
+            tasting_date: t.date,
+            menu: t.menu || null,
+            mode: t.mode,
+            status: 'archived',
+            host_member_id: hostId,
+            rating_scale: t.scale
+          }).select().single();
+
+          if (tIns.error || !tIns.data) {
+            throw new Error('Fejl ved oprettelse af "' + t.title + '": ' + (tIns.error ? tIns.error.message : ''));
+          }
+          var newTastingId = tIns.data.id;
+          await saveTastingParticipants(newTastingId, participantIds);
+
+          var wineRows = t.wines.map(function (w) {
+            var broughtId = (w.broughtByName && memberLookup[w.broughtByName.toLowerCase()]) || null;
+            return {
+              tasting_id: newTastingId,
+              order_index: w.order_index,
+              name: w.name,
+              producer: w.producer,
+              vintage: w.vintage,
+              region: w.region,
+              grape: w.grape,
+              wine_type: w.wine_type,
+              price: w.price,
+              brought_by_member_id: broughtId,
+              food_note: w.food_note
+            };
+          });
+
+          var wIns = await sb.from('tasting_wines').insert(wineRows).select('id, order_index');
+          if (wIns.error) {
+            await sb.from('tastings').delete().eq('id', newTastingId);
+            throw new Error('Fejl ved gem af vine for "' + t.title + '": ' + wIns.error.message);
+          }
+
+          var wineIdByIndex = {};
+          (wIns.data || []).forEach(function (row) {
+            wineIdByIndex[row.order_index] = row.id;
+          });
+
+          var ratingRows = [];
+          t.wines.forEach(function (w) {
+            var wineDbId = wineIdByIndex[w.order_index];
+            if (!wineDbId) return;
+            w.ratings.forEach(function (r) {
+              var mid = memberLookup[r.memberName.toLowerCase()];
+              if (mid) {
+                ratingRows.push({
+                  tasting_wine_id: wineDbId,
+                  member_id: mid,
+                  score: r.score
+                });
+              }
+            });
+          });
+
+          if (ratingRows.length > 0) {
+            var rIns = await sb.from('ratings').insert(ratingRows);
+            if (rIns.error) {
+              throw new Error('Fejl ved gem af karakterer for "' + t.title + '": ' + rIns.error.message);
+            }
+          }
+
+          importedTastingCount++;
+          importedWineCount += t.wines.length;
+        }
+
+        closeModal();
+        state.activeTab = 'archive';
+        await refreshActiveClub();
+        showToast('Importerede ' + importedTastingCount + ' smagninger og ' + importedWineCount + ' vine i historikken!', { type: 'success', duration: 6000 });
+      } catch (err) {
+        if (state.importDraft) {
+          state.importDraft.importing = false;
+          state.importDraft.errors = [err && err.message ? err.message : 'Ukendt fejl under import'];
+          renderImportHistoryModal();
+        }
+        showToast(err && err.message ? err.message : 'Import fejlede', { type: 'error' });
+      }
     }
 
     // --- OPRET NY SMAGNING MODAL ---
@@ -4133,16 +4815,21 @@
       destroyStripeCheckout();
       var yr = new Date().getFullYear();
       var used = countTastingsThisYear();
+      var isImportUpgrade = fromLimit === 'import';
 
       openModalHtml('' +
         '<div class="modal-header"><h3>Opgrader ' + escapeHtml(state.club.name) + ' til Klub Pro</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<div class="modal-body">' +
-          (fromLimit ? '' +
+          (isImportUpgrade ? '' +
+            '<div class="inline-warn">' +
+              '<strong>Import af historiske smagninger kræver Klub Pro.</strong> Opgrader klubben til <strong>Klub Pro</strong> herunder for at gemme jeres uploadede smagninger, vine og karakterer i historikken.' +
+            '</div>'
+          : fromLimit ? '' +
             '<div class="inline-warn">' +
               '<strong>Grænsen for gratis smagninger i ' + yr + ' er nået (' + used + '/' + FREE_TASTINGS_PER_YEAR + ').</strong> Opgrader klubben til <strong>Klub Pro</strong> for ubegrænsede smagninger resten af året.' +
             '</div>'
           : '') +
-          '<p class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring og fuld historik.</p>' +
+          '<p class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring, Excel/CSV historik-import og fuld historik.</p>' +
           '<div class="grid-2">' +
             '<div class="card stack-sm" style="border:2px solid var(--primary);background:var(--primary-soft);">' +
               '<div class="row-between">' +
@@ -4166,6 +4853,7 @@
           '<p class="small muted" style="text-align:center;">Sikker betaling via Stripe direkte på siden. Klubben opgraderes automatisk efter betaling.</p>' +
         '</div>' +
         '<div class="modal-footer">' +
+          (isImportUpgrade && state.importDraft ? '<button type="button" class="btn btn-outline" data-action="back-to-import-preview">← Tilbage til forhåndsvisning</button>' : '') +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Luk</button>' +
         '</div>', 'wide');
     }
@@ -4271,6 +4959,15 @@
                 '<option value="5"' + (state.club.default_rating_scale === 5 ? ' selected' : '') + '>1 – 5 skala</option>' +
               '</select>' +
             '</div>' +
+            (isAdmin() ? '' +
+              '<div class="card-soft row-between">' +
+                '<div>' +
+                  '<div class="kpi-label">Historiske data</div>' +
+                  '<div class="small muted" style="margin-top:2px;">Har klubben gamle smagninger i Excel eller CSV?</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-action="open-import-history">' + icon('upload', 14) + ' Importer historik' + (!isClubPro() ? ' <span class="badge badge-gold" style="margin-left:2px;">Pro</span>' : '') + '</button>' +
+              '</div>'
+            : '') +
           '</div>' +
           '<div class="modal-footer">' +
             '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -4739,6 +5436,20 @@
         render();
       } else if (action === 'club-menu-settings') {
         showEditClubModal();
+      } else if (action === 'open-import-history') {
+        state.importDraft = null;
+        renderImportHistoryModal();
+      } else if (action === 'download-import-xlsx') {
+        downloadImportTemplateXlsx();
+      } else if (action === 'download-import-csv') {
+        downloadImportTemplateCsv();
+      } else if (action === 'reset-import-draft') {
+        state.importDraft = null;
+        renderImportHistoryModal();
+      } else if (action === 'commit-history-import') {
+        await commitHistoryImport();
+      } else if (action === 'back-to-import-preview') {
+        renderImportHistoryModal();
       } else if (action === 'club-menu-switch') {
         state.club = null;
         try { localStorage.removeItem('vv_last_club_id'); } catch (err) {}
@@ -5366,6 +6077,13 @@
       } else if (e.target.id === 'archive-sort-select') {
         state.archiveSort = e.target.value;
         render();
+      } else if (e.target.id === 'import-history-file') {
+        var f = e.target.files && e.target.files[0];
+        if (f) parseImportSpreadsheet(f);
+      } else if (e.target.id === 'import-create-missing-members') {
+        if (state.importDraft) {
+          state.importDraft.createMissingMembers = Boolean(e.target.checked);
+        }
       } else if (e.target.dataset && e.target.dataset.participantBadge) {
         var chipEl = e.target.closest('.participant-chip');
         if (chipEl) chipEl.classList.toggle('selected', e.target.checked);
