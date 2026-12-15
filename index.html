@@ -1414,9 +1414,7 @@
     .vv-start { width:min(1130px,100%); margin:auto; padding:clamp(22px,5.5vw,76px) 25px 48px; }
     .vv-hero { display:grid; grid-template-columns:1.04fr 1fr; align-items:center; gap:clamp(28px,5vw,74px); }
     .vv-start h1 { font-size:clamp(42px,4.7vw,65px); line-height:1.05; letter-spacing:-.043em; text-wrap:balance; color:var(--vv-mulberry); }
-    .vv-start h1 em { font-weight:400; }
     .vv-kicker { font-weight:750; font-size:11.5px; letter-spacing:.14em; color:#8d5b22; text-transform:uppercase; }
-    .vv-kicker:before { content:""; display:inline-block; width:24px; height:1px; background:currentColor; vertical-align:middle; margin-right:10px; }
     .vv-hero-copy { display:grid; gap:20px; justify-items:start; }
     .vv-intro { max-width:37ch; font-size:clamp(16px,1.35vw,19px); line-height:1.55; color:#57474d; }
     .vv-steps { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
@@ -1539,7 +1537,6 @@
       .tabs-bar .tab-btn {font-size:11.5px;gap:2px;}
       .tabs-bar .live-dot {width:6px;height:6px;}
       .vv-kicker {font-size:10px;}
-      .vv-kicker:before {width:15px;}
       .brand-title {font-size:17px;}
       .auth-logo-img {width:140px;}
       .card-soft {padding:11px;}
@@ -1602,6 +1599,18 @@
       .vv-price-award { gap:12px; }
       .reveal-stage .vv-stage-header > .row { min-width:0 !important; max-width:100%; }
     }
+    .vv-signup-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
+    .vv-signup-row strong {display:flex;gap:6px;align-items:center}
+    .vv-signup-row .row {gap:7px;flex-wrap:wrap}
+    .vv-signup-row .btn {padding:9px 13px;min-height:44px;font-size:14px}
+    .vv-signup-row button[aria-pressed=true] {opacity:1;cursor:default}
+    .vv-signup-row .active-yes {color:#185837;background:#dcf4e3;border:1px solid #b7dfc3}
+    .vv-signup-row .active-no {color:#8e2034;background:#ffe8eb;border:1px solid #ebc8ce}
+    .vv-signup-row .active-maybe {color:#745017;background:#fff0d6;border:1px solid #e7c89b}
+    .card-primary .vv-signup-row {margin-top:5px;border-top:1px solid #ffffff42;padding-top:14px;color:#fff}
+    .card-primary .vv-signup-row .btn-primary {background:#fff;color:#5a1428;border-color:#fff}
+    .card-primary .vv-signup-row .btn-outline {background:transparent;color:#fff;border-color:#ffffff91}
+    @media(max-width:480px){.vv-signup-row .row{width:100%}.vv-signup-row .btn{flex:auto;font-size:13px;padding:8px;}}
   </style>
 </head>
 <body>
@@ -2045,9 +2054,7 @@
     }
 
     function getUpcomingCalendarEvents() {
-      return getSortedCalendarEvents().filter(function (ev) {
-        return !ev.linked_tasting_id && (ev.event_date || '') >= TODAY_ISO;
-      });
+      return getSortedCalendarEvents().filter(vvSignupOpen);
     }
 
     function getNextCalendarEvent() {
@@ -2108,9 +2115,101 @@
       return Boolean(me && me.id === hostMemberId);
     }
 
+    // Older calendar tables have no separate rating_scale field. Keep the
+    // choice shared across devices and strip the suffix before showing food.
+    function vvCalendarInfo(ev) {
+      ev=ev||{};
+      var raw=String(ev.planned_menu||'');
+      var tag=raw.match(/(?:^|\n\n)\[Vino Vinum · 1–(5|10|100) point\]$/);
+      var live=ev.linked_tasting_id && getTasting(ev.linked_tasting_id);
+      var scale=[live && live.rating_scale,tag && tag[1],ev.rating_scale,(state.club||{}).default_rating_scale,10]
+        .map(Number).find(function(n){return [5,10,100].includes(n);});
+      return {scale:scale,menu:tag?raw.slice(0,tag.index):raw};
+    }
+    function vvScaleLabel(ev){return '1–'+vvCalendarInfo(ev).scale+' point';}
+    function vvCalScaleSelect(d){
+      var scale=vvCalendarInfo(d).scale;
+      return '<div class="field"><label for="cal-inp-rating_scale">Pointsystem</label>'+
+        '<select class="select" id="cal-inp-rating_scale"'+(d.linked_tasting_id?' disabled':'')+'>'+
+        [5,10,100].map(function(n){return '<option value="'+n+'"'+(n===scale?' selected':'')+'>1–'+n+' point</option>';}).join('')+
+        '</select>'+(d.linked_tasting_id?'<span class="small muted">Smagningen er startet. Skalaen kan ikke ændres her.</span>':'')+'</div>';
+    }
+    async function vvWriteCalendar(cd,base,wines){
+      var scale=vvCalendarInfo(cd).scale;
+      var existing=state.calendarEvents.find(function(ev){return ev.id===cd.id;})||state.calendarEvents[0];
+      var separate=!existing||Object.prototype.hasOwnProperty.call(existing,'rating_scale');
+      var local=false;
+      for(var attempt=0;attempt<3;attempt++){
+        var row=Object.assign({},base);
+        if(separate)row.rating_scale=scale;
+        else row.planned_menu=(base.planned_menu?base.planned_menu+'\n\n':'')+'[Vino Vinum · 1–'+scale+' point]';
+        if(wines && !local)row.planned_wines=wines;
+        var q=sb.from('calendar_events');
+        if(cd.id){
+          q=q.update(row).eq('id',cd.id).eq('club_id',base.club_id);
+          if(!cd.linked_tasting_id)q=q.is('linked_tasting_id',null);
+        }else q=q.insert(row);
+        var res=await q.select('id').single();
+        if(separate && hostColumnMissing(res.error,'rating_scale')){separate=false;continue;}
+        if(wines && !local && hostColumnMissing(res.error,'planned_wines')){local=true;continue;}
+        return {result:res,local:local};
+      }
+      throw new Error('Kalenderen kunne ikke gemmes.');
+    }
+    function vvSignupOpen(ev){
+      if(!ev || !ev.id || ev.linked_tasting_id || !/^\d{4}-\d{2}-\d{2}$/.test(ev.event_date))return false;
+      var today=new Date();
+      today.setHours(0,0,0,0);
+      var day=parseIsoDate(ev.event_date);
+      return day>=today && day.getDate()===Number(ev.event_date.slice(-2));
+    }
+    function vvSignup(ev){
+      var me=getCurrentMember();
+      if(!me)return '';
+      if(!vvSignupOpen(ev))return '<span class="small muted">Tilmeldingen er lukket</span>';
+      var mine=vvCalendarReplies(ev).find(function(r){return r.member_id===me.id;});
+      var current=mine?mine.status:'';
+      var title=mine && mine.automatic?'Du er tilmeldt som vært':current==='yes'?'Du er tilmeldt':current==='maybe'?'Du har svaret måske':current==='no'?'Du har meldt afbud':'Kommer du?';
+      return '<div class="vv-signup-row" role="group" aria-label="Tilmelding til '+escapeHtml(ev.title)+'">'+
+        '<strong class="small">'+(current==='yes'?icon('check',15)+' ':'')+title+'</strong><div class="row">'+
+        [['yes',current==='yes'?'Tilmeldt':'Tilmeld'],['maybe','Måske'],['no',current==='yes'?'Afmeld':'Kan ikke']].map(function(pair){
+          var on=current===pair[0];
+          return '<button type="button" class="btn btn-sm '+(on?'active-'+pair[0]:pair[0]==='yes'?'btn-primary':'btn-outline')+
+            '" data-action="rsvp-event" data-event="'+escapeHtml(ev.id)+'" data-status="'+pair[0]+'" aria-pressed="'+on+'"'+(on?' disabled':'')+'>'+pair[1]+'</button>';
+        }).join('')+'</div></div>';
+    }
+    async function vvSignupSave(btn){
+      var id=btn.dataset.event,status=btn.dataset.status,me=getCurrentMember(),club=state.club;
+      if(!club||!me||!vvSignupOpen(getCalendarEvent(id))||!['yes','no','maybe'].includes(status))return;
+      await runHostWrite('rsvp:'+id,btn,async function(){
+        var check=await sb.from('calendar_events').select('id,event_date,linked_tasting_id').eq('id',id).eq('club_id',club.id).single();
+        if(state.club!==club)return;
+        if(check.error||!check.data)throw new Error();
+        if(!vvSignupOpen(check.data)){
+          showToast('Tilmeldingen er lukket.');await refreshActiveClub();return;
+        }
+        var entry={event_id:id,member_id:me.id,status:status};
+        var res=await sb.from('calendar_rsvps').upsert(Object.assign({updated_at:new Date().toISOString()},entry),{onConflict:'event_id,member_id'}).select('member_id,status').single();
+        if(hostColumnMissing(res.error,'updated_at'))res=await sb.from('calendar_rsvps').upsert(entry,{onConflict:'event_id,member_id'}).select('member_id,status').single();
+        if(state.club!==club)return;
+        if(res.error||!res.data||res.data.status!==status||res.data.member_id!==me.id){
+          showToast('Dit svar kunne ikke bekræftes. Opdater kalenderen, og prøv igen.',{type:'error'});return;
+        }
+        var ev=getCalendarEvent(id);
+        if(!ev)return;
+        ev.rsvps=(ev.rsvps||[]).filter(function(r){return r.member_id!==me.id;}).concat([entry]);
+        render();
+        showToast(status==='yes'?'Du er tilmeldt smagningen.':status==='no'?'Dit afbud er gemt.':'Du har svaret måske.',{type:'success'});
+      });
+    }
+    function vvCalendarReplies(ev){
+      var replies=ev.rsvps||[];
+      if(!ev.host_member_id || replies.some(function(r){return r.member_id===ev.host_member_id;}))return replies;
+      return replies.concat([{member_id:ev.host_member_id,status:'yes',automatic:true}]);
+    }
     function getRsvpCounts(ev) {
       var yes = [], maybe = [], no = [];
-      (ev.rsvps || []).forEach(function (r) {
+      vvCalendarReplies(ev).forEach(function (r) {
         var person = getMemberById(r.member_id);
         if (r.status === 'yes') yes.push(person.display_name);
         else if (r.status === 'maybe') maybe.push(person.display_name);
@@ -3255,7 +3354,7 @@
     function renderWelcome() {
       return '<div class="vv-start"><section class="vv-hero" aria-labelledby="vv-pitch">' +
         '<div class="vv-hero-copy"><div class="vv-kicker">Åben smagning eller blindsmagning</div>' +
-        '<h1 id="vv-pitch">Hold en vinsmagning <em>med vennerne</em></h1>' +
+        '<h1 id="vv-pitch">Afhold vinsmagning med venner.</h1>' +
         '<p class="vv-intro">Gæsterne scanner en QR-kode og giver point uden login. Afslør vinderen sammen, én flaske ad gangen.</p>' +
         '<div class="vv-steps"><button type="button" class="btn btn-primary" data-action="vv-signup">Start en gratis smagning</button>' +
         '<button type="button" class="btn btn-outline" data-action="set-auth-view" data-view="code">' + icon('qr',17) + ' Deltag med kode</button></div>' +
@@ -3985,18 +4084,19 @@
               '<button type="button" class="btn btn-dark-ghost" data-action="go-to-linked-tasting" data-tasting="' + activeTasting.id + '">Gå til smagning →</button>' +
             '</div>' +
           '</section>';
-      } else if (nextEv) {
+      }
+      if (nextEv && vvSignupOpen(nextEv)) {
         var nHost = getMemberById(nextEv.host_member_id);
         var nCounts = getRsvpCounts(nextEv);
         var canStart = canManageCalendarEvent(nextEv);
-        heroHtml = '' +
+        heroHtml += '' +
           '<section class="card-primary stack">' +
             '<div class="row-between">' +
               '<div class="row">' +
                 '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;">' + icon('calendar', 12) + ' Næste smagning • ' + escapeHtml(countdownLabel(nextEv.event_date)) + '</span>' +
-                '<span class="badge" style="background:rgba(255,255,255,0.12);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + '</span>' +
+                '<span class="badge" style="background:rgba(255,255,255,0.12);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + ' · ' + vvScaleLabel(nextEv) + '</span>' +
               '</div>' +
-              '<span class="small" style="color:#E9D2D7;">' + nCounts.yes.length + ' deltager · ' + nCounts.maybe.length + ' måske</span>' +
+              '<span class="small" style="color:#E9D2D7;">' + nCounts.yes.length + ' tilmeldt · ' + nCounts.maybe.length + ' måske</span>' +
             '</div>' +
             '<div>' +
               '<h2 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(nextEv.title) + '</h2>' +
@@ -4006,24 +4106,12 @@
                 (nextEv.location ? '<span class="row" style="gap:5px;">' + icon('mapPin', 14) + ' ' + escapeHtml(nextEv.location) + '</span>' : '') +
               '</div>' +
             '</div>' +
+            vvSignup(nextEv) +
             '<div class="row" style="margin-top:4px;">' +
               (canStart
                 ? '<button type="button" class="btn btn-gold" data-action="start-tasting-from-cal" data-event="' + nextEv.id + '">' + icon('play', 15) + ' Start smagning nu</button>'
-                : '<button type="button" class="btn btn-gold" data-action="switch-tab" data-tab="calendar">Svar på invitation →</button>') +
+                : '') +
               '<button type="button" class="btn btn-dark-ghost" data-action="switch-tab" data-tab="calendar">Se kalender</button>' +
-            '</div>' +
-          '</section>';
-      } else {
-        heroHtml = '' +
-          '<section class="card-primary stack">' +
-            '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;width:fit-content;">Klar til næste aften</span>' +
-            '<div>' +
-              '<h2 style="font-size:28px;color:#FFFFFF;">Ingen aktiv eller planlagt smagning</h2>' +
-              '<p class="small" style="color:#E9D2D7;margin-top:6px;">Start en smagning direkte ved bordet, eller planlæg næste dato i kalenderen.</p>' +
-            '</div>' +
-            '<div class="row" style="margin-top:4px;">' +
-              '<button type="button" class="btn btn-gold" data-action="open-new-tasting">+ Start ny smagning</button>' +
-              '<button type="button" class="btn btn-dark-ghost" data-action="open-new-cal-event">Planlæg i kalender</button>' +
             '</div>' +
           '</section>';
       }
@@ -4080,8 +4168,6 @@
       var me = getCurrentMember();
       var host = getMemberById(ev.host_member_id);
       var counts = getRsvpCounts(ev);
-      var myRsvpObj = me ? (ev.rsvps || []).find(function (r) { return r.member_id === me.id; }) : null;
-      var myRsvp = myRsvpObj ? myRsvpObj.status : '';
       var canEdit = canManageCalendarEvent(ev);
       var isStarted = Boolean(ev.linked_tasting_id);
       var linked = isStarted ? getTasting(ev.linked_tasting_id) : null;
@@ -4096,6 +4182,7 @@
               '<div class="row">' +
                 '<span class="badge ' + (mode === 'blind' ? 'badge-solid' : 'badge-primary') + '">' + (mode === 'blind' ? 'Blindsmagning' : 'Åben smagning') + '</span>' +
                 '<span class="badge badge-gold">' + icon('crown', 12) + ' Vært: ' + escapeHtml(host.display_name) + '</span>' +
+                '<span class="badge badge-gray">' + vvScaleLabel(ev) + '</span>' +
                 (isStarted
                   ? (completed ? '<span class="badge badge-gray">Afsluttet</span>' : '<span class="badge badge-green"><span class="live-dot"></span> Startet</span>')
                   : '<span class="badge badge-gray">' + escapeHtml(countdownLabel(ev.event_date)) + '</span>') +
@@ -4111,15 +4198,15 @@
               '</div>' +
             '</div>' +
             '<div style="text-align:right;">' +
-              '<div class="small" style="font-weight:700;color:var(--green);">' + counts.yes.length + ' deltager</div>' +
+              '<div class="small" style="font-weight:700;color:var(--green);">' + counts.yes.length + ' tilmeldt</div>' +
               '<div class="small muted">' + counts.maybe.length + ' måske · ' + counts.no.length + ' kan ikke</div>' +
             '</div>' +
           '</div>' +
 
-          (ev.planned_menu ? '' +
+          (vvCalendarInfo(ev).menu ? '' +
             '<div class="food-box">' +
               icon('utensils', 14) +
-              '<div><strong>Planlagt menu:</strong> ' + escapeHtml(ev.planned_menu) + '</div>' +
+              '<div><strong>Planlagt menu:</strong> ' + escapeHtml(vvCalendarInfo(ev).menu) + '</div>' +
             '</div>'
           : '') +
 
@@ -4136,11 +4223,8 @@
 
           (me ? '' +
             '<div class="stack-sm" style="gap:8px;padding-top:8px;border-top:1px solid var(--border);">' +
-              '<div class="row">' +
-                '<span class="small muted" style="font-weight:600;">Dit svar (' + escapeHtml(me.display_name) + '):</span>' +
-                '<button type="button" class="rsvp-btn ' + (myRsvp === 'yes' ? 'active-yes' : '') + '" data-action="rsvp-event" data-event="' + ev.id + '" data-status="yes">' + icon('check', 13) + ' Deltager</button>' +
-                '<button type="button" class="rsvp-btn ' + (myRsvp === 'maybe' ? 'active-maybe' : '') + '" data-action="rsvp-event" data-event="' + ev.id + '" data-status="maybe">Måske</button>' +
-                '<button type="button" class="rsvp-btn ' + (myRsvp === 'no' ? 'active-no' : '') + '" data-action="rsvp-event" data-event="' + ev.id + '" data-status="no">Kan ikke</button>' +
+              '<div>' +
+                vvSignup(ev) +
               '</div>' +
               '<div class="row small" style="gap:6px;">' +
                 counts.yes.map(function (n) { return '<span class="badge badge-green">' + escapeHtml(n) + '</span>'; }).join('') +
@@ -4225,7 +4309,7 @@
             '</div>'
           : '' +
             '<div class="card-soft small muted" style="text-align:center;padding:18px;">' +
-              'Klik på en markeret dag i kalenderen for at se detaljer, RSVP og værtshandlinger.' +
+              'Vælg en markeret dag for at se smagningen og tilmelde dig.' +
             '</div>') +
         '</div>';
     }
@@ -4249,6 +4333,7 @@
                 '<button type="button" class="' + (state.calendarView === 'list' ? 'active' : '') + '" data-action="set-cal-view" data-view="list">' + icon('list', 14) + ' Listevisning</button>' +
                 '<button type="button" class="' + (state.calendarView === 'month' ? 'active' : '') + '" data-action="set-cal-view" data-view="month">' + icon('calendar', 14) + ' Månedsvisning</button>' +
               '</div>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="vv-reload-club">Opdater tilmeldinger</button>' +
               '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-cal-event">+ Planlæg smagning</button>' +
             '</div>' +
           '</div>' +
@@ -4258,9 +4343,9 @@
               '<div class="row-between">' +
                 '<div class="row">' +
                   '<span class="badge badge-gold">' + icon('sparkles', 12) + ' Næste smagning • ' + escapeHtml(countdownLabel(nextEv.event_date)) + '</span>' +
-                  '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + '</span>' +
+                  '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + ' · ' + vvScaleLabel(nextEv) + '</span>' +
                 '</div>' +
-                '<span class="small" style="color:#F3E5B5;font-weight:700;">' + nextCounts.yes.length + ' deltager · ' + nextCounts.maybe.length + ' måske</span>' +
+                '<span class="small" style="color:#F3E5B5;font-weight:700;">' + nextCounts.yes.length + ' tilmeldt · ' + nextCounts.maybe.length + ' måske</span>' +
               '</div>' +
               '<h2 style="font-size:27px;color:#FFFFFF;">' + escapeHtml(nextEv.title) + '</h2>' +
               '<div class="row small" style="color:#EED8DD;gap:16px;">' +
@@ -4269,7 +4354,8 @@
                 '<span class="row" style="gap:5px;">' + icon('clock', 14) + ' Kl. <strong style="color:#FFFFFF;">' + escapeHtml(formatTimeShort(nextEv.start_time)) + '</strong></span>' +
                 (nextEv.location ? '<span class="row" style="gap:5px;">' + icon('mapPin', 14) + ' ' + escapeHtml(nextEv.location) + '</span>' : '') +
               '</div>' +
-              (nextEv.planned_menu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Planlagt menu:</strong> ' + escapeHtml(nextEv.planned_menu) + '</span></div>' : '') +
+              vvSignup(nextEv) +
+              (vvCalendarInfo(nextEv).menu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Planlagt menu:</strong> ' + escapeHtml(vvCalendarInfo(nextEv).menu) + '</span></div>' : '') +
             '</section>'
           : '') +
 
@@ -5358,7 +5444,7 @@
     function syncCalendarDraftFromDom() {
       var d = state.calendarDraft;
       if (!d) return;
-      ['event_date', 'host_member_id', 'title', 'mode', 'location', 'planned_menu'].forEach(function (f) {
+      ['event_date', 'host_member_id', 'title', 'mode', 'location', 'planned_menu', 'rating_scale'].forEach(function (f) {
         var el = document.getElementById('cal-inp-' + f);
         if (el) d[f] = el.value;
       });
@@ -5566,6 +5652,7 @@
               '<input type="text" class="input" id="cal-inp-location" value="' + escapeHtml(d.location) + '" placeholder="F.eks. Hos Anders, Espergærde" />' +
             '</div>' +
           '</div>' +
+          vvCalScaleSelect(d) +
           '<div class="field">' +
             '<label>Planlagt menu / mad</label>' +
             '<input type="text" class="input" id="cal-inp-planned_menu" value="' + escapeHtml(d.planned_menu) + '" placeholder="F.eks. Langtidsbraiseret lammeskank og polenta" />' +
@@ -7582,19 +7669,7 @@
         state.selectedCalendarDate = btn.dataset.date;
         render();
       } else if (action === 'rsvp-event') {
-        var me = getCurrentMember();
-        if (!me) return;
-        var res = await sb.from('calendar_rsvps').upsert({
-          event_id: btn.dataset.event,
-          member_id: me.id,
-          status: btn.dataset.status,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'event_id,member_id' });
-        if (res.error) showToast('Fejl ved RSVP: ' + res.error.message, { type: 'error' });
-        else {
-          showToast('Dit svar er gemt!', { type: 'success' });
-          await refreshActiveClub();
-        }
+        await vvSignupSave(btn);
       } else if (action === 'open-new-cal-event') {
         var me2 = getCurrentMember();
         state.calendarDraft = {
@@ -7606,6 +7681,7 @@
           title: '',
           mode: 'blind',
           location: '',
+          rating_scale: vvCalendarInfo().scale,
           planned_menu: '',
           wines: []
         };
@@ -7625,7 +7701,8 @@
             title: eev.title,
             mode: eev.theme === 'open' ? 'open' : 'blind',
             location: eev.location || '',
-            planned_menu: eev.planned_menu || '',
+            rating_scale: vvCalendarInfo(eev).scale,
+            planned_menu: vvCalendarInfo(eev).menu || '',
             wines: existingWines
           };
           renderCalendarEventModal(null);
@@ -7694,20 +7771,8 @@
             host_member_id: cd.host_member_id || null
           };
           var editCalWines = !cd.linked_tasting_id && (cd.editedWineList || canViewCalendarEventWines(cd.mode,cd.host_member_id));
-          var fullPayload = editCalWines ? Object.assign({}, basePayload, {planned_wines:cleanedWines}) : basePayload;
-
-          var savedLocallyOnly = false;
-          var calSaveRes = cd.id
-            ? await sb.from('calendar_events').update(fullPayload).eq('id', cd.id).select('id').single()
-            : await sb.from('calendar_events').insert(fullPayload).select('id').single();
-
-          if (editCalWines && hostColumnMissing(calSaveRes.error, 'planned_wines')) {
-            savedLocallyOnly = true;
-            calSaveRes = cd.id
-              ? await sb.from('calendar_events').update(basePayload).eq('id', cd.id).select('id').single()
-              : await sb.from('calendar_events').insert(basePayload).select('id').single();
-          }
-
+          var savedCalendar = await vvWriteCalendar(cd,basePayload,editCalWines ? cleanedWines : null);
+          var savedLocallyOnly=savedCalendar.local, calSaveRes=savedCalendar.result;
           if (calSaveRes.error || !calSaveRes.data || !calSaveRes.data.id) {
             renderCalendarEventModal('Kalenderen kunne ikke bekræfte ændringen. Tjek forbindelsen og prøv igen.');
             return;
@@ -7786,11 +7851,11 @@
             title: sev.title,
             tasting_date: sev.event_date,
             location: sev.location,
-            menu: sev.planned_menu,
+            menu: vvCalendarInfo(sev).menu || null,
             mode: mode,
             status: 'active',
             host_member_id: sev.host_member_id,
-            rating_scale: state.club.default_rating_scale || 10
+            rating_scale: vvCalendarInfo(sev).scale
           }).select().single();
 
           if (newT.error || !newT.data) {
@@ -7826,10 +7891,9 @@
             }
           }
 
-          var yesIds = sev.rsvps.filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
+          var yesIds = vvCalendarReplies(sev).filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
           var calParticipants = null;
-          if (yesIds.length) {
-            if (sev.host_member_id && yesIds.indexOf(sev.host_member_id) === -1) yesIds.push(sev.host_member_id);
+          if (yesIds.length || sev.host_member_id) {
             calParticipants = await saveTastingParticipants(newT.data.id, yesIds);
           }
           var link = await sb.from('calendar_events').update({linked_tasting_id:newT.data.id})
