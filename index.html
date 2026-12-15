@@ -1026,6 +1026,57 @@
       margin: 0;
       cursor: pointer;
     }
+    .time-24-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .time-24-wrap .select {
+      flex: 1;
+      min-width: 0;
+      padding-left: 10px;
+      padding-right: 8px;
+    }
+    .time-24-sep {
+      font-weight: 700;
+      color: var(--text-muted);
+      font-size: 15px;
+    }
+    .cal-wine-card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .cal-wine-row-top {
+      display: grid;
+      grid-template-columns: 34px 1.4fr 1.2fr 88px 32px;
+      gap: 8px;
+      align-items: center;
+    }
+    .cal-wine-row-bot {
+      display: grid;
+      grid-template-columns: 110px 105px 1fr 1.4fr;
+      gap: 8px;
+      align-items: center;
+      padding-left: 42px;
+    }
+    @media (max-width: 640px) {
+      .cal-wine-row-top {
+        grid-template-columns: 34px 1fr 32px;
+      }
+      .cal-wine-row-top .cal-w-prod,
+      .cal-wine-row-top .cal-w-vintage {
+        grid-column: 2;
+      }
+      .cal-wine-row-bot {
+        grid-template-columns: 1fr 1fr;
+        padding-left: 0;
+      }
+    }
     .wine-slot-row {
       display: grid;
       grid-template-columns: 36px 1fr 1fr 1fr;
@@ -1603,6 +1654,53 @@
       var me = getCurrentMember();
       if (!me) return false;
       return isAdmin() || ev.host_member_id === me.id;
+    }
+
+    function parseTime24(t) {
+      var str = formatTimeShort(t || '18:30');
+      var parts = str.split(':');
+      var h = parseInt(parts[0], 10);
+      var m = parseInt(parts[1], 10);
+      if (isNaN(h) || h < 0 || h > 23) h = 18;
+      if (isNaN(m) || m < 0 || m > 59) m = 30;
+      return {
+        hour: String(h).padStart(2, '0'),
+        minute: String(m).padStart(2, '0')
+      };
+    }
+
+    function getCalendarPlannedWines(ev) {
+      if (ev && Array.isArray(ev.planned_wines) && ev.planned_wines.length > 0) {
+        return ev.planned_wines;
+      }
+      if (ev && ev.id) {
+        try {
+          var raw = localStorage.getItem('vv_cal_planned_wines_' + ev.id);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (e) {}
+      }
+      return (ev && Array.isArray(ev.planned_wines)) ? ev.planned_wines : [];
+    }
+
+    function saveCalendarPlannedWinesLocal(eventId, wines) {
+      if (!eventId) return;
+      try {
+        if (wines && wines.length) {
+          localStorage.setItem('vv_cal_planned_wines_' + eventId, JSON.stringify(wines));
+        } else {
+          localStorage.removeItem('vv_cal_planned_wines_' + eventId);
+        }
+      } catch (e) {}
+    }
+
+    function canViewCalendarEventWines(mode, hostMemberId) {
+      if (mode !== 'blind') return true;
+      if (!hostMemberId) return true;
+      var me = getCurrentMember();
+      return Boolean(me && me.id === hostMemberId);
     }
 
     function getRsvpCounts(ev) {
@@ -2805,6 +2903,7 @@
       var canEdit = canManageCalendarEvent(ev);
       var isStarted = Boolean(ev.linked_tasting_id);
       var mode = ev.theme === 'open' ? 'open' : 'blind';
+      var plannedWines = getCalendarPlannedWines(ev);
 
       return '' +
         '<article class="card stack-sm" style="' + (isStarted ? 'border-color:var(--green-border);background:#FAFDFB;' : '') + '">' +
@@ -2816,6 +2915,9 @@
                 (isStarted
                   ? '<span class="badge badge-green"><span class="live-dot"></span> Startet</span>'
                   : '<span class="badge badge-gray">' + escapeHtml(countdownLabel(ev.event_date)) + '</span>') +
+                (!isStarted && plannedWines.length > 0
+                  ? '<span class="badge badge-primary">' + icon('wine', 12) + ' ' + plannedWines.length + (mode === 'blind' ? ' skjulte flasker klar' : ' flasker klar') + '</span>'
+                  : '') +
               '</div>' +
               '<h3 style="font-size:21px;color:var(--primary);">' + escapeHtml(ev.title) + '</h3>' +
               '<div class="row small muted" style="gap:14px;">' +
@@ -2834,6 +2936,17 @@
             '<div class="food-box">' +
               icon('utensils', 14) +
               '<div><strong>Planlagt menu:</strong> ' + escapeHtml(ev.planned_menu) + '</div>' +
+            '</div>'
+          : '') +
+
+          (!isStarted && plannedWines.length > 0 && mode === 'open' ? '' +
+            '<div class="card-soft small" style="padding:10px 12px;">' +
+              '<div style="font-weight:700;color:var(--primary);margin-bottom:4px;">' + icon('wine', 13) + ' Planlagte flasker (' + plannedWines.length + '):</div>' +
+              '<div class="muted">' +
+                plannedWines.map(function (w, wi) {
+                  return '<strong>#' + (wi + 1) + '</strong> ' + escapeHtml(w.name || ('Vin #' + (wi + 1))) + (w.vintage ? ' (' + escapeHtml(w.vintage) + ')' : '');
+                }).join(' · ') +
+              '</div>' +
             '</div>'
           : '') +
 
@@ -2857,7 +2970,7 @@
             '<div class="row-between" style="padding-top:10px;border-top:1px solid var(--border);">' +
               '<span class="small muted">Vært/Admin-handlinger</span>' +
               '<div class="row">' +
-                '<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-cal-event" data-event="' + ev.id + '">' + icon('edit', 13) + ' Rediger detaljer</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-cal-event" data-event="' + ev.id + '">' + icon('edit', 13) + (isStarted ? ' Rediger detaljer' : ' Rediger / Flasker') + '</button>' +
                 (!isStarted
                   ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-tasting-from-cal" data-event="' + ev.id + '">' + icon('play', 13) + ' Start smagning nu</button>'
                   : '<button type="button" class="btn btn-green btn-sm" data-action="go-to-linked-tasting" data-tasting="' + ev.linked_tasting_id + '">Gå til smagning →</button>') +
@@ -3792,17 +3905,168 @@
 
     // --- KALENDER EVENT MODAL ---
     function syncCalendarDraftFromDom() {
-      if (!state.calendarDraft) return;
-      ['event_date', 'start_time', 'host_member_id', 'title', 'mode', 'location', 'planned_menu'].forEach(function (f) {
+      var d = state.calendarDraft;
+      if (!d) return;
+      ['event_date', 'host_member_id', 'title', 'mode', 'location', 'planned_menu'].forEach(function (f) {
         var el = document.getElementById('cal-inp-' + f);
-        if (el) state.calendarDraft[f] = el.value;
+        if (el) d[f] = el.value;
       });
+      var hEl = document.getElementById('cal-inp-start_hour');
+      var mEl = document.getElementById('cal-inp-start_minute');
+      if (hEl && mEl) {
+        d.start_time = hEl.value + ':' + mEl.value;
+      }
+
+      var slotsWrap = document.getElementById('cal-wine-slots');
+      if (slotsWrap) {
+        var arr = [];
+        var existing = Array.isArray(d.wines) ? d.wines : [];
+        for (var i = 0; i < existing.length; i++) {
+          var prev = existing[i] || {};
+          var nEl = document.getElementById('cal-wine-name-' + i);
+          var pEl = document.getElementById('cal-wine-prod-' + i);
+          var vEl = document.getElementById('cal-wine-vintage-' + i);
+          var tEl = document.getElementById('cal-wine-type-' + i);
+          var prEl = document.getElementById('cal-wine-price-' + i);
+          var bEl = document.getElementById('cal-wine-brought-' + i);
+          var fEl = document.getElementById('cal-wine-food-' + i);
+          var rawPrice = prEl ? prEl.value.trim() : '';
+          arr.push({
+            name: nEl ? nEl.value : (prev.name || ''),
+            producer: pEl ? pEl.value : (prev.producer || ''),
+            vintage: vEl ? vEl.value : (prev.vintage || ''),
+            region: prev.region || '',
+            grape: prev.grape || '',
+            wine_type: tEl ? tEl.value : (prev.wine_type || 'Rød'),
+            price: rawPrice !== '' ? Number(rawPrice) : null,
+            brought_by_member_id: bEl ? (bEl.value || '') : (prev.brought_by_member_id || ''),
+            food_note: fEl ? fEl.value : (prev.food_note || '')
+          });
+        }
+        d.wines = arr;
+      }
+    }
+
+    function buildCalWineSlotsHtml(d) {
+      var wines = Array.isArray(d.wines) ? d.wines : [];
+      if (!wines.length) {
+        return '' +
+          '<div class="small muted" style="text-align:center;padding:12px 6px;">' +
+            'Ingen flasker tilføjet endnu. Tilføj dem nu, så de automatisk er klar når smagningen går live – eller vent til aftenen.' +
+          '</div>';
+      }
+      var types = ['Rød', 'Hvid', 'Rosé', 'Bobler', 'Dessert', 'Orange'];
+      return wines.map(function (w, i) {
+        var broughtVal = w.brought_by_member_id || d.host_member_id || '';
+        return '' +
+          '<div class="cal-wine-card">' +
+            '<div class="cal-wine-row-top">' +
+              '<span class="badge badge-primary" style="justify-content:center;">#' + (i + 1) + '</span>' +
+              '<input type="text" class="input" id="cal-wine-name-' + i + '" value="' + escapeHtml(w.name || '') + '" placeholder="Vinnavn (f.eks. Barolo)" />' +
+              '<input type="text" class="input cal-w-prod" id="cal-wine-prod-' + i + '" value="' + escapeHtml(w.producer || '') + '" placeholder="Producent" />' +
+              '<input type="text" class="input cal-w-vintage" id="cal-wine-vintage-' + i + '" value="' + escapeHtml(w.vintage || '') + '" placeholder="Årgang" />' +
+              '<button type="button" class="close-btn" style="padding:4px 6px;font-size:15px;" title="Fjern flaske" data-action="cal-remove-wine" data-index="' + i + '">✕</button>' +
+            '</div>' +
+            '<div class="cal-wine-row-bot">' +
+              '<select class="select" id="cal-wine-type-' + i + '" aria-label="Vintype">' +
+                types.map(function (tp) {
+                  return '<option value="' + tp + '"' + ((w.wine_type || 'Rød') === tp ? ' selected' : '') + '>' + tp + '</option>';
+                }).join('') +
+              '</select>' +
+              '<input type="number" class="input" id="cal-wine-price-' + i + '" value="' + (w.price !== null && w.price !== undefined && w.price !== '' ? escapeHtml(w.price) : '') + '" placeholder="Pris (kr.)" min="0" />' +
+              '<select class="select" id="cal-wine-brought-' + i + '" aria-label="Medbragt af">' +
+                '<option value="">Medbragt af...</option>' +
+                state.members.map(function (m) {
+                  return '<option value="' + m.id + '"' + (m.id === broughtVal ? ' selected' : '') + '>' + escapeHtml(m.display_name) + '</option>';
+                }).join('') +
+              '</select>' +
+              '<input type="text" class="input" id="cal-wine-food-' + i + '" value="' + escapeHtml(w.food_note || '') + '" placeholder="Spist til vinen (valgfri)" />' +
+            '</div>' +
+          '</div>';
+      }).join('');
+    }
+
+    function updateCalWineSlotsInPlace() {
+      var d = state.calendarDraft;
+      if (!d) return;
+      var slotsEl = document.getElementById('cal-wine-slots');
+      var badgeEl = document.getElementById('cal-wine-count-badge');
+      if (!slotsEl || !badgeEl) {
+        renderCalendarEventModal(null);
+        return;
+      }
+      var count = (d.wines || []).length;
+      badgeEl.textContent = count + (count === 1 ? ' flaske' : ' flasker');
+      slotsEl.innerHTML = buildCalWineSlotsHtml(d);
     }
 
     function renderCalendarEventModal(errorMsg) {
       var d = state.calendarDraft;
       if (!d) return;
       var isEdit = Boolean(d.id);
+      if (!Array.isArray(d.wines)) d.wines = [];
+
+      var t24 = parseTime24(d.start_time);
+      var hourOptions = [];
+      for (var hh = 0; hh < 24; hh++) {
+        var hStr = String(hh).padStart(2, '0');
+        hourOptions.push('<option value="' + hStr + '"' + (hStr === t24.hour ? ' selected' : '') + '>' + hStr + '</option>');
+      }
+      var minuteVals = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
+      if (minuteVals.indexOf(t24.minute) === -1) {
+        minuteVals.push(t24.minute);
+        minuteVals.sort();
+      }
+      var minuteOptions = minuteVals.map(function (mStr) {
+        return '<option value="' + mStr + '"' + (mStr === t24.minute ? ' selected' : '') + '>' + mStr + '</option>';
+      });
+
+      var isAlreadyStarted = Boolean(d.linked_tasting_id);
+      var canEditWines = !isAlreadyStarted && canViewCalendarEventWines(d.mode, d.host_member_id);
+      var hostObj = getMemberById(d.host_member_id);
+
+      var winesSectionHtml = '';
+      if (isAlreadyStarted) {
+        winesSectionHtml = '' +
+          '<div class="card-soft small muted">' +
+            icon('wine', 14) + ' Smagningen er allerede startet – redigér eller tilføj flasker direkte under fanen <strong>Smagninger</strong>.' +
+          '</div>';
+      } else if (!canEditWines) {
+        winesSectionHtml = '' +
+          '<div class="card-soft stack-sm" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
+            '<div class="row">' +
+              icon('lock', 16) +
+              '<strong style="color:var(--primary);">Skjulte flasker (Blindsmagning)</strong>' +
+            '</div>' +
+            '<p class="small muted">' +
+              (d.wines.length > 0
+                ? ('<strong>' + d.wines.length + ' flasker</strong> er forberedt af <strong>' + escapeHtml(hostObj.display_name) + '</strong>. De er skjult her, så aftenen forbliver en blindsmagning.')
+                : ('Kun aftenens vært (<strong>' + escapeHtml(hostObj.display_name) + '</strong>) kan tilføje og se de skjulte flasker til en blindsmagning.')) +
+            '</p>' +
+          '</div>';
+      } else {
+        var count = d.wines.length;
+        winesSectionHtml = '' +
+          '<div class="field">' +
+            '<div class="row-between">' +
+              '<label>Planlagte flasker <span class="badge badge-primary" id="cal-wine-count-badge" style="margin-left:4px;">' + count + (count === 1 ? ' flaske' : ' flasker') + '</span></label>' +
+              '<div class="row" style="gap:6px;">' +
+                (count === 0 ? '' +
+                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="3">+ 3</button>' +
+                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="4">+ 4</button>' +
+                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="6">+ 6</button>'
+                : '') +
+                '<button type="button" class="btn btn-outline btn-sm" data-action="cal-add-wine">+ Tilføj flaske</button>' +
+              '</div>' +
+            '</div>' +
+            (d.mode === 'blind'
+              ? '<p class="small muted" style="font-size:12px;">' + icon('eyeOff', 12) + ' Blindsmagning: Kun du (værten) kan se disse flasker, indtil afsløringen starter.</p>'
+              : '') +
+            '<div class="card-soft stack-sm" id="cal-wine-slots" style="gap:10px;">' +
+              buildCalWineSlotsHtml(d) +
+            '</div>' +
+          '</div>';
+      }
 
       openModalHtml('' +
         '<div class="modal-header">' +
@@ -3821,8 +4085,12 @@
               '<input type="date" class="input" id="cal-inp-event_date" value="' + escapeHtml(d.event_date) + '" />' +
             '</div>' +
             '<div class="field">' +
-              '<label>Mødetid *</label>' +
-              '<input type="time" class="input" id="cal-inp-start_time" value="' + escapeHtml(formatTimeShort(d.start_time)) + '" />' +
+              '<label>Mødetid (24-timers ur) *</label>' +
+              '<div class="time-24-wrap">' +
+                '<select class="select" id="cal-inp-start_hour" aria-label="Timer">' + hourOptions.join('') + '</select>' +
+                '<span class="time-24-sep">:</span>' +
+                '<select class="select" id="cal-inp-start_minute" aria-label="Minutter">' + minuteOptions.join('') + '</select>' +
+              '</div>' +
             '</div>' +
             '<div class="field">' +
               '<label>Smagningstype</label>' +
@@ -3850,6 +4118,7 @@
             '<label>Planlagt menu / mad</label>' +
             '<input type="text" class="input" id="cal-inp-planned_menu" value="' + escapeHtml(d.planned_menu) + '" placeholder="F.eks. Langtidsbraiseret lammeskank og polenta" />' +
           '</div>' +
+          winesSectionHtml +
         '</div>' +
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -5589,29 +5858,85 @@
         var me2 = getCurrentMember();
         state.calendarDraft = {
           id: null,
+          linked_tasting_id: null,
           event_date: TODAY_ISO,
           start_time: '18:30',
           host_member_id: me2 ? me2.id : (state.members[0] ? state.members[0].id : ''),
           title: '',
           mode: 'blind',
           location: '',
-          planned_menu: ''
+          planned_menu: '',
+          wines: []
         };
         renderCalendarEventModal(null);
       } else if (action === 'open-edit-cal-event') {
         var eev = getCalendarEvent(btn.dataset.event);
         if (eev) {
+          var existingWines = getCalendarPlannedWines(eev).map(function (w) {
+            return Object.assign({}, w);
+          });
           state.calendarDraft = {
             id: eev.id,
+            linked_tasting_id: eev.linked_tasting_id || null,
             event_date: eev.event_date,
             start_time: formatTimeShort(eev.start_time),
             host_member_id: eev.host_member_id,
             title: eev.title,
             mode: eev.theme === 'open' ? 'open' : 'blind',
             location: eev.location || '',
-            planned_menu: eev.planned_menu || ''
+            planned_menu: eev.planned_menu || '',
+            wines: existingWines
           };
           renderCalendarEventModal(null);
+        }
+      } else if (action === 'cal-add-wine') {
+        syncCalendarDraftFromDom();
+        if (state.calendarDraft) {
+          if (!Array.isArray(state.calendarDraft.wines)) state.calendarDraft.wines = [];
+          if (state.calendarDraft.wines.length < 15) {
+            state.calendarDraft.wines.push({
+              name: '',
+              producer: '',
+              vintage: '',
+              region: '',
+              grape: '',
+              wine_type: 'Rød',
+              price: null,
+              brought_by_member_id: state.calendarDraft.host_member_id || '',
+              food_note: ''
+            });
+          }
+          updateCalWineSlotsInPlace();
+        }
+      } else if (action === 'cal-quick-add-wines') {
+        syncCalendarDraftFromDom();
+        if (state.calendarDraft) {
+          var qCount = Math.max(1, Math.min(15, parseInt(btn.dataset.count, 10) || 4));
+          state.calendarDraft.wines = [];
+          for (var qi = 0; qi < qCount; qi++) {
+            state.calendarDraft.wines.push({
+              name: '',
+              producer: '',
+              vintage: '',
+              region: '',
+              grape: '',
+              wine_type: 'Rød',
+              price: null,
+              brought_by_member_id: state.calendarDraft.host_member_id || '',
+              food_note: ''
+            });
+          }
+          renderCalendarEventModal(null);
+        }
+      } else if (action === 'cal-remove-wine') {
+        syncCalendarDraftFromDom();
+        if (state.calendarDraft && Array.isArray(state.calendarDraft.wines)) {
+          var rIdx = parseInt(btn.dataset.index, 10);
+          if (!isNaN(rIdx) && rIdx >= 0 && rIdx < state.calendarDraft.wines.length) {
+            state.calendarDraft.wines.splice(rIdx, 1);
+          }
+          if (state.calendarDraft.wines.length === 0) renderCalendarEventModal(null);
+          else updateCalWineSlotsInPlace();
         }
       } else if (action === 'save-cal-event') {
         syncCalendarDraftFromDom();
@@ -5620,7 +5945,33 @@
           renderCalendarEventModal('Udfyld venligst både tema og dato.');
           return;
         }
-        var payload = {
+
+        var cleanedWines = [];
+        (cd.wines || []).forEach(function (w) {
+          var hasContent = Boolean(
+            (w.name && w.name.trim()) ||
+            (w.producer && w.producer.trim()) ||
+            (w.vintage && String(w.vintage).trim()) ||
+            (w.price !== null && w.price !== undefined && w.price !== '' && !isNaN(Number(w.price))) ||
+            (w.food_note && w.food_note.trim())
+          );
+          if (!hasContent) return;
+          var idxNum = cleanedWines.length + 1;
+          cleanedWines.push({
+            order_index: idxNum,
+            name: (w.name || '').trim() || ('Vin #' + idxNum),
+            producer: (w.producer || '').trim() || null,
+            vintage: (w.vintage || '').trim() || null,
+            region: (w.region || '').trim() || null,
+            grape: (w.grape || '').trim() || null,
+            wine_type: w.wine_type || 'Rød',
+            price: (w.price !== null && w.price !== undefined && w.price !== '' && !isNaN(Number(w.price))) ? Number(w.price) : null,
+            brought_by_member_id: w.brought_by_member_id || cd.host_member_id || null,
+            food_note: (w.food_note || '').trim() || null
+          });
+        });
+
+        var basePayload = {
           club_id: state.club.id,
           title: cd.title.trim(),
           event_date: cd.event_date,
@@ -5630,28 +5981,52 @@
           planned_menu: cd.planned_menu.trim() || null,
           host_member_id: cd.host_member_id || null
         };
+        var fullPayload = Object.assign({}, basePayload, { planned_wines: cleanedWines });
+
+        var savedLocallyOnly = false;
         var calSaveRes = cd.id
-          ? await sb.from('calendar_events').update(payload).eq('id', cd.id)
-          : await sb.from('calendar_events').insert(payload);
+          ? await sb.from('calendar_events').update(fullPayload).eq('id', cd.id).select('id').single()
+          : await sb.from('calendar_events').insert(fullPayload).select('id').single();
+
+        if (calSaveRes.error && /planned_wines/i.test(calSaveRes.error.message || '')) {
+          savedLocallyOnly = true;
+          calSaveRes = cd.id
+            ? await sb.from('calendar_events').update(basePayload).eq('id', cd.id).select('id').single()
+            : await sb.from('calendar_events').insert(basePayload).select('id').single();
+        }
 
         if (calSaveRes.error) {
           renderCalendarEventModal('Fejl: ' + calSaveRes.error.message);
           return;
         }
+
+        var savedEvId = (calSaveRes.data && calSaveRes.data.id) || cd.id;
+        saveCalendarPlannedWinesLocal(savedEvId, cleanedWines);
+
         var dt = parseIsoDate(cd.event_date);
         state.calendarYear = dt.getFullYear();
         state.calendarMonth = dt.getMonth();
         state.selectedCalendarDate = cd.event_date;
         closeModal();
-        showToast(cd.id ? 'Kalender-begivenhed opdateret!' : 'Ny smagning tilføjet til kalenderen!', { type: 'success' });
+        if (savedLocallyOnly && cleanedWines.length > 0) {
+          showToast('Smagning gemt! Kør SQL-opdateringen i Supabase for at synkronisere de ' + cleanedWines.length + ' flasker på tværs af enheder.', { duration: 6500 });
+        } else {
+          showToast(
+            (cd.id ? 'Kalender-begivenhed opdateret' : 'Ny smagning tilføjet til kalenderen') +
+            (cleanedWines.length ? (' (' + cleanedWines.length + ' flasker gemt)') : '') + '!',
+            { type: 'success' }
+          );
+        }
         await refreshActiveClub();
       } else if (action === 'confirm-delete-cal-event') {
         showConfirmDeleteCalModal(btn.dataset.event);
       } else if (action === 'delete-cal-event') {
-        var delRes = await sb.from('calendar_events').delete().eq('id', btn.dataset.event);
+        var delId = btn.dataset.event;
+        var delRes = await sb.from('calendar_events').delete().eq('id', delId);
         closeModal();
         if (delRes.error) showToast('Fejl: ' + delRes.error.message, { type: 'error' });
         else {
+          saveCalendarPlannedWinesLocal(delId, []);
           showToast('Begivenheden blev slettet fra kalenderen');
           await refreshActiveClub();
         }
@@ -5660,6 +6035,7 @@
         var sev = getCalendarEvent(btn.dataset.event);
         if (!sev) return;
         var mode = sev.theme === 'open' ? 'open' : 'blind';
+        var plannedWines = getCalendarPlannedWines(sev);
         var newT = await sb.from('tastings').insert({
           club_id: state.club.id,
           title: sev.title,
@@ -5676,6 +6052,29 @@
           showToast('Kunne ikke starte smagning: ' + (newT.error ? newT.error.message : ''), { type: 'error' });
           return;
         }
+
+        if (plannedWines.length > 0) {
+          var wineRowsToInsert = plannedWines.map(function (pw, idx) {
+            return {
+              tasting_id: newT.data.id,
+              order_index: idx + 1,
+              name: (pw.name || '').trim() || ('Vin #' + (idx + 1)),
+              producer: pw.producer || null,
+              vintage: pw.vintage || null,
+              region: pw.region || null,
+              grape: pw.grape || null,
+              wine_type: pw.wine_type || 'Rød',
+              price: (pw.price !== null && pw.price !== undefined && pw.price !== '' && !isNaN(Number(pw.price))) ? Number(pw.price) : null,
+              brought_by_member_id: pw.brought_by_member_id || sev.host_member_id || null,
+              food_note: pw.food_note || null
+            };
+          });
+          var calWinesRes = await sb.from('tasting_wines').insert(wineRowsToInsert);
+          if (calWinesRes.error) {
+            showToast('Smagning startet, men flaskerne kunne ikke overføres: ' + calWinesRes.error.message, { type: 'error', duration: 6000 });
+          }
+        }
+
         await sb.from('calendar_events').update({ linked_tasting_id: newT.data.id }).eq('id', sev.id);
         var yesIds = (sev.rsvps || []).filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
         if (yesIds.length) {
@@ -5690,7 +6089,7 @@
           state.activeOpenTastingId = newT.data.id;
         }
         state.activeTab = 'tastings';
-        showToast('"' + sev.title + '" er nu startet!', { type: 'success' });
+        showToast('"' + sev.title + '" er nu startet' + (plannedWines.length ? (' med ' + plannedWines.length + ' flasker!') : '!'), { type: 'success' });
         await refreshActiveClub();
 
       // --- OPRET NY SMAGNING & OPGRADERING ---
@@ -6083,6 +6482,9 @@
       } else if (e.target.id === 'archive-sort-select') {
         state.archiveSort = e.target.value;
         render();
+      } else if (e.target.id === 'cal-inp-mode' || e.target.id === 'cal-inp-host_member_id') {
+        syncCalendarDraftFromDom();
+        renderCalendarEventModal(null);
       } else if (e.target.id === 'import-history-file') {
         var f = e.target.files && e.target.files[0];
         if (f) parseImportSpreadsheet(f);
