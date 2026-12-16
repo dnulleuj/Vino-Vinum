@@ -1564,6 +1564,33 @@
     .vv-price-award li { display:flex; align-items:baseline; gap:5px 12px; flex-wrap:wrap; justify-content:space-between; }
     .vv-price-award li + li { border-top:1px solid #ffffff2e; margin-top:9px; padding-top:9px; }
     .vv-price-award li span { color:#e4d6db; font-size:14px; }
+    .vv-reveal-guesses {
+      background:rgba(16, 185, 129, 0.08);
+      border:1px solid rgba(110, 231, 183, 0.3);
+      border-radius:12px;
+      padding:12px 15px;
+      display:flex;
+      flex-direction:column;
+      gap:7px;
+      font-size:13px;
+      color:#E6F7EF;
+    }
+    .vv-reveal-guesses-title {
+      font-size:11.5px;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:0.05em;
+      color:#6EE7B7;
+    }
+    .vv-reveal-guess-row {
+      display:flex;
+      align-items:baseline;
+      justify-content:space-between;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+    .vv-reveal-guess-hit { color:#6EE7B7; font-weight:700; }
+    .vv-reveal-guess-miss { color:#C9BFC2; font-style:italic; }
     .reveal-stage .reveal-inner, .reveal-stage .reveal-inner * { min-width:0; overflow-wrap:anywhere; }
     .reveal-stage .reveal-inner .badge { white-space:normal; }
     .reveal-stage #reveal-tasting-select { width:100%; min-width:0; }
@@ -2157,11 +2184,53 @@
       return null;
     }
 
+    function cacheStartTimeLocal(id, startTime) {
+      if (!id) return;
+      try {
+        if (startTime && /^\d{2}:\d{2}$/.test(startTime)) {
+          localStorage.setItem('vv_tasting_start_time_' + id, startTime);
+        } else {
+          localStorage.removeItem('vv_tasting_start_time_' + id);
+        }
+      } catch (e) {}
+    }
+
+    function getCachedStartTimeLocal(id) {
+      if (!id) return '';
+      try {
+        var raw = localStorage.getItem('vv_tasting_start_time_' + id);
+        if (raw && /^\d{2}:\d{2}$/.test(raw)) return raw;
+      } catch (e) {}
+      return '';
+    }
+
+    function buildTime24SelectsHtml(hourId, minuteId, hourName, minuteName, timeStr) {
+      var t24 = parseTime24(timeStr || '18:30');
+      var hourOptions = [];
+      for (var hh = 0; hh < 24; hh++) {
+        var hStr = String(hh).padStart(2, '0');
+        hourOptions.push('<option value="' + hStr + '"' + (hStr === t24.hour ? ' selected' : '') + '>' + hStr + '</option>');
+      }
+      var minuteVals = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
+      if (minuteVals.indexOf(t24.minute) === -1) {
+        minuteVals.push(t24.minute);
+        minuteVals.sort();
+      }
+      var minuteOptions = minuteVals.map(function (mStr) {
+        return '<option value="' + mStr + '"' + (mStr === t24.minute ? ' selected' : '') + '>' + mStr + '</option>';
+      });
+      return '<div class="time-24-wrap">' +
+        '<select class="select"' + (hourId ? ' id="' + hourId + '"' : '') + (hourName ? ' name="' + hourName + '"' : '') + ' aria-label="Timer">' + hourOptions.join('') + '</select>' +
+        '<span class="time-24-sep">:</span>' +
+        '<select class="select"' + (minuteId ? ' id="' + minuteId + '"' : '') + (minuteName ? ' name="' + minuteName + '"' : '') + ' aria-label="Minutter">' + minuteOptions.join('') + '</select>' +
+      '</div>';
+    }
+
     function parseMenuMeta(rawText) {
       var raw = String(rawText || '');
       var match = raw.match(/(?:^|\n\n)\[Vino Vinum · ([^\]]+)\]$/);
       if (!match) {
-        return { menu: raw, scale: null, voteFields: null };
+        return { menu: raw, scale: null, voteFields: null, startTime: '' };
       }
       var cleanMenu = raw.slice(0, match.index);
       var inner = match[1];
@@ -2173,7 +2242,9 @@
         var token = stemMatch[1].trim();
         voteFields = (!token || token === 'ingen') ? [] : normalizeVoteFields(token.split(','));
       }
-      return { menu: cleanMenu, scale: scale, voteFields: voteFields };
+      var tidMatch = inner.match(/(?:^| · )Tid:\s*(\d{2}:\d{2})/);
+      var startTime = tidMatch ? tidMatch[1] : '';
+      return { menu: cleanMenu, scale: scale, voteFields: voteFields, startTime: startTime };
     }
 
     function buildMenuWithMeta(cleanMenuText, opts) {
@@ -2182,6 +2253,9 @@
       var parts = [];
       if (o.includeScale && [5, 10, 100].indexOf(Number(o.scale)) !== -1) {
         parts.push('1–' + Number(o.scale) + ' point');
+      }
+      if (o.startTime && /^\d{2}:\d{2}$/.test(String(o.startTime).trim())) {
+        parts.push('Tid: ' + String(o.startTime).trim());
       }
       if (Array.isArray(o.voteFields)) {
         var norm = normalizeVoteFields(o.voteFields);
@@ -2224,7 +2298,8 @@
         : (meta.voteFields !== null
             ? meta.voteFields
             : (getCachedVoteFieldsLocal('vv_tasting_vote_fields_', t.id) || (t.mode === 'blind' ? ['price'] : [])));
-      return { menu: meta.menu, voteFields: voteFields };
+      var rawTime = t.start_time ? formatTimeShort(t.start_time) : (meta.startTime || getCachedStartTimeLocal(t.id) || '');
+      return { menu: meta.menu, voteFields: voteFields, startTime: rawTime };
     }
 
     function vvParseRatingNote(rawNote) {
@@ -2268,21 +2343,262 @@
       return noteStr ? (noteStr + '\n\n' + suffix) : suffix;
     }
 
-    function vvRenderGuessSummaryHtml(rawNote, guessedPrice) {
+    // Normalisering og blød sammenligning til gæt på område, drue, årgang, producent og vinnavn.
+    var VV_GUESS_ALIASES = {
+      'france': 'frankrig',
+      'italy': 'italien',
+      'spain': 'spanien',
+      'germany': 'tyskland',
+      'austria': 'oestrig',
+      'ostrig': 'oestrig',
+      'united states': 'usa',
+      'california': 'californien',
+      'burgundy': 'bourgogne',
+      'piedmont': 'piemonte',
+      'tuscany': 'toscana',
+      'shiraz': 'syrah',
+      'garnacha': 'grenache',
+      'pinot grigio': 'pinot gris',
+      'spätburgunder': 'pinot noir',
+      'spatburgunder': 'pinot noir',
+      'weissburgunder': 'pinot blanc',
+      'grauburgunder': 'pinot gris',
+      'cotes du rhone': 'rhone',
+      'cotes-du-rhone': 'rhone'
+    };
+
+    function vvNormGuess(str) {
+      var s = String(str || '').toLowerCase()
+        .replace(/æ/g, 'ae').replace(/ø/g, 'oe').replace(/å/g, 'aa')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim();
+      return VV_GUESS_ALIASES[s] || s;
+    }
+
+    function vvEditDistance(a, b) {
+      if (a === b) return 0;
+      if (Math.abs(a.length - b.length) > 1) return 2;
+      var m = a.length, n = b.length;
+      var prev = [];
+      for (var j = 0; j <= n; j++) prev[j] = j;
+      for (var i = 1; i <= m; i++) {
+        var cur = [i];
+        var minRow = i;
+        for (var j2 = 1; j2 <= n; j2++) {
+          var cost = a[i - 1] === b[j2 - 1] ? 0 : 1;
+          var val = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
+          cur[j2] = val;
+          if (val < minRow) minRow = val;
+        }
+        if (minRow > 1) return 2;
+        prev = cur;
+      }
+      return prev[n];
+    }
+
+    function vvSoftTokenMatch(guessNorm, targetNorm) {
+      if (!guessNorm || !targetNorm) return false;
+      if (guessNorm === targetNorm) return true;
+      if (guessNorm.length >= 5 && targetNorm.length >= 5 && vvEditDistance(guessNorm, targetNorm) <= 1) return true;
+      var gWords = guessNorm.split(' ').filter(Boolean);
+      var tWords = targetNorm.split(' ').filter(Boolean);
+      if (guessNorm.length >= 4 && (' ' + targetNorm + ' ').indexOf(' ' + guessNorm + ' ') !== -1) return true;
+      if (targetNorm.length >= 4 && (' ' + guessNorm + ' ').indexOf(' ' + targetNorm + ' ') !== -1) return true;
+      if (gWords.length === 1 && guessNorm.length >= 5) {
+        return tWords.some(function (tw) { return tw.length >= 5 && vvEditDistance(guessNorm, tw) <= 1; });
+      }
+      return false;
+    }
+
+    function vvStripWinePrefixes(normStr) {
+      return normStr.replace(/^(?:chateau|domaine|bodegas?|tenuta|fattoria|cantina|weingut|maison|azienda|castello|marchesi|podere|clos|casa|vignobles?|famille)\s+/g, '').trim();
+    }
+
+    function vvGuessMatches(categoryKey, guessVal, wine) {
+      if (!wine || !guessVal) return null;
+      var gRaw = String(guessVal || '').trim();
+      if (!gRaw) return null;
+      var actualField = categoryKey === 'wine_name' ? wine.name : wine[categoryKey];
+      var aRaw = vvTasteText(actualField);
+      if (!aRaw) return null;
+
+      if (categoryKey === 'vintage') {
+        var gLow = vvNormGuess(gRaw);
+        var aLow = vvNormGuess(aRaw);
+        if (gLow === aLow) return true;
+        if ((gLow === 'nv' || gLow === 'non vintage') && (aLow === 'nv' || aLow === 'non vintage')) return true;
+        var aYear = aRaw.match(/(?:19|20)\d{2}/);
+        var gYear4 = gRaw.match(/(?:19|20)\d{2}/);
+        if (aYear && gYear4) return aYear[0] === gYear4[0];
+        var gYear2 = gRaw.match(/^'?(\d{2})$/);
+        if (aYear && gYear2) return aYear[0].slice(2) === gYear2[1];
+        return false;
+      }
+
+      if (categoryKey === 'grape') {
+        var splitRe = /[,;\/+&]|\s+(?:og|and)\s+/i;
+        var aParts = aRaw.replace(/\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?/g, ' ').split(splitRe).map(vvNormGuess).filter(Boolean);
+        var gParts = gRaw.replace(/\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?/g, ' ').split(splitRe).map(vvNormGuess).filter(Boolean);
+        return gParts.some(function (gp) {
+          return aParts.some(function (ap) { return vvSoftTokenMatch(gp, ap); });
+        });
+      }
+
+      if (categoryKey === 'region') {
+        var rSplit = /[,;\/()–-]+/;
+        var aFull = vvNormGuess(aRaw);
+        var aParts2 = aRaw.split(rSplit).map(vvNormGuess).filter(Boolean);
+        if (aFull) aParts2.push(aFull);
+        var gParts2 = gRaw.split(rSplit).map(vvNormGuess).filter(Boolean);
+        return gParts2.some(function (gp) {
+          if (gp.length < 3) return false;
+          return aParts2.some(function (ap) { return vvSoftTokenMatch(gp, ap); });
+        });
+      }
+
+      var aClean = vvStripWinePrefixes(vvNormGuess(aRaw));
+      var gClean = vvStripWinePrefixes(vvNormGuess(gRaw));
+      if (!aClean || !gClean) return vvSoftTokenMatch(vvNormGuess(gRaw), vvNormGuess(aRaw));
+      if (vvSoftTokenMatch(gClean, aClean)) return true;
+      var aCore = aClean.split(' ').filter(function (w) { return w.length >= 4; });
+      var gCore = gClean.split(' ').filter(function (w) { return w.length >= 4; });
+      if (gCore.length >= 1 && aCore.length >= 1) {
+        var matchedWords = gCore.filter(function (gw) {
+          return aCore.some(function (aw) { return aw === gw || (gw.length >= 5 && aw.length >= 5 && vvEditDistance(gw, aw) <= 1); });
+        });
+        if (matchedWords.length === gCore.length) return true;
+      }
+      return false;
+    }
+
+    function vvEvaluateWineGuesses(wine) {
+      var byCatMap = {};
+      var hasAnyGuesses = false;
+      var hasAnyHits = false;
+      (wine.ratings || []).forEach(function (r) {
+        var parsed = vvParseRatingNote(r.note);
+        var rName = r.member_id ? getMemberById(r.member_id).display_name : (r.guest_name || 'Gæst');
+        VV_EXTRA_GUESS_KEYS.forEach(function (key) {
+          var val = parsed.guesses[key];
+          if (!val) return;
+          hasAnyGuesses = true;
+          if (!byCatMap[key]) {
+            var cat = VV_VOTE_CATEGORIES.find(function (c) { return c.key === key; });
+            var actual = vvTasteText(key === 'wine_name' ? wine.name : wine[key]);
+            byCatMap[key] = { key: key, shortLabel: cat ? cat.shortLabel : key, actualValue: actual, hits: [], all: [] };
+          }
+          var matched = vvGuessMatches(key, val, wine);
+          byCatMap[key].all.push({ name: rName, guess: val, matched: matched });
+          if (matched === true) {
+            hasAnyHits = true;
+            byCatMap[key].hits.push({ name: rName, guess: val });
+          }
+        });
+      });
+      var byCategory = VV_EXTRA_GUESS_KEYS.map(function (k) { return byCatMap[k]; }).filter(Boolean);
+      return { byCategory: byCategory, hasAnyGuesses: hasAnyGuesses, hasAnyHits: hasAnyHits };
+    }
+
+    function vvRevealWineGuessesHtml(wine) {
+      var ev = vvEvaluateWineGuesses(wine);
+      if (!ev.hasAnyGuesses) return '';
+      return '<div class="vv-reveal-guesses">' +
+        '<div class="vv-reveal-guesses-title">' + icon('check', 13) + ' Rigtige gæt på denne flaske</div>' +
+        ev.byCategory.map(function (c) {
+          var rightText = '';
+          if (!c.actualValue) {
+            rightText = '<span class="vv-reveal-guess-miss">' + escapeHtml(c.all.map(function (a) { return a.name + ': ' + a.guess; }).join(' · ')) + '</span>';
+          } else if (c.hits.length) {
+            rightText = '<span class="vv-reveal-guess-hit">✓ ' + escapeHtml(c.hits.map(function (h) { return h.name; }).join(', ')) + '</span>';
+          } else {
+            rightText = '<span class="vv-reveal-guess-miss">Ingen ramte rigtigt (' + c.all.length + (c.all.length === 1 ? ' gæt' : ' gæt') + ')</span>';
+          }
+          return '<div class="vv-reveal-guess-row"><strong>' + escapeHtml(c.shortLabel) + (c.actualValue ? ' <span style="font-weight:400;color:#C9BFC2;">(' + escapeHtml(c.actualValue) + ')</span>' : '') + '</strong>' + rightText + '</div>';
+        }).join('') +
+      '</div>';
+    }
+
+    function vvRevealWineHitSummaryLine(wine) {
+      var ev = vvEvaluateWineGuesses(wine);
+      if (!ev.hasAnyHits) return '';
+      var parts = ev.byCategory.filter(function (c) { return c.hits.length > 0; }).map(function (c) {
+        return c.shortLabel + ': ' + c.hits.map(function (h) { return h.name; }).join(', ');
+      });
+      return '<div class="small" style="color:#6EE7B7;margin-top:2px;">✓ Rigtige gæt: ' + escapeHtml(parts.join(' • ')) + '</div>';
+    }
+
+    function finaleCorrectGuessAward(tasting) {
+      var byPerson = Object.create(null);
+      var anyEvaluated = false;
+      (tasting.wines || []).forEach(function (wine) {
+        (wine.ratings || []).forEach(function (r) {
+          var parsed = vvParseRatingNote(r.note);
+          var pKey = r.member_id ? ('m:' + r.member_id) : (r.guest_session_id ? ('g:' + r.guest_session_id) : ('n:' + (r.guest_name || 'Gæst')));
+          var pName = r.member_id ? getMemberById(r.member_id).display_name : (r.guest_name || 'Gæst');
+          VV_EXTRA_GUESS_KEYS.forEach(function (key) {
+            var val = parsed.guesses[key];
+            if (!val) return;
+            var matched = vvGuessMatches(key, val, wine);
+            if (matched === null) return;
+            anyEvaluated = true;
+            if (!byPerson[pKey]) byPerson[pKey] = { name: pName, hits: 0, total: 0, hitLabels: [] };
+            byPerson[pKey].total += 1;
+            if (matched === true) {
+              byPerson[pKey].hits += 1;
+              var cat = VV_VOTE_CATEGORIES.find(function (c) { return c.key === key; });
+              byPerson[pKey].hitLabels.push('Vin #' + wine.order_index + ' (' + (cat ? cat.shortLabel : key) + ')');
+            }
+          });
+        });
+      });
+      if (!anyEvaluated) return '';
+      var board = Object.keys(byPerson).map(function (k) { return byPerson[k]; })
+        .filter(function (p) { return p.hits > 0; })
+        .sort(function (a, b) { return b.hits - a.hits || a.total - b.total || a.name.localeCompare(b.name, 'da'); });
+      if (!board.length) {
+        return '<section class="reveal-card vv-price-award"><div><h3>Aftenens gætter</h3>' +
+          '<div class="vv-gap">Ingen ramte rigtigt på aftenens gættefelter</div></div></section>';
+      }
+      var topHits = board[0].hits;
+      var winners = board.filter(function (p) { return p.hits === topHits; });
+      return '<section class="reveal-card vv-price-award"><div><h3>' + (winners.length > 1 ? 'Aftenens gættere' : 'Aftenens gætter') + '</h3>' +
+        '<div class="vv-gap">' + (winners.length > 1 ? winners.length + ' lige gode · ' : '') +
+        topHits + (topHits === 1 ? ' rigtigt gæt' : ' rigtige gæt') + '</div></div>' +
+        '<ul>' + board.slice(0, 5).map(function (p) {
+          var isTop = p.hits === topHits;
+          return '<li><strong' + (isTop ? ' style="color:#6EE7B7;"' : '') + '>' + (isTop ? '🏆 ' : '') + escapeHtml(p.name) + '</strong>' +
+            '<span>' + p.hits + ' / ' + p.total + ' rigtige · ' + escapeHtml(p.hitLabels.slice(0, 4).join(', ')) + (p.hitLabels.length > 4 ? ' +' + (p.hitLabels.length - 4) : '') + '</span></li>';
+        }).join('') + '</ul></section>';
+    }
+
+    function vvRenderGuessSummaryHtml(rawNote, guessedPrice, wine) {
       var parsed = vvParseRatingNote(rawNote);
       var items = [];
       VV_VOTE_CATEGORIES.forEach(function (cat) {
         if (cat.key === 'price') return;
         var val = parsed.guesses[cat.key];
-        if (val) items.push(cat.shortLabel + ': ' + val);
+        if (val) {
+          var matched = wine ? vvGuessMatches(cat.key, val, wine) : null;
+          items.push({ text: cat.shortLabel + ': ' + val, matched: matched });
+        }
       });
       if (Number(guessedPrice) > 0) {
-        items.push('Prisgæt: ' + fmtPrice(guessedPrice));
+        items.push({ text: 'Prisgæt: ' + fmtPrice(guessedPrice), matched: null });
       }
       return {
         note: parsed.note,
         items: items
       };
+    }
+
+    function vvGuessInlineChipsHtml(items) {
+      if (!items || !items.length) return '';
+      return items.map(function (it) {
+        if (it.matched === true) {
+          return '<span class="badge badge-green" style="font-size:11px;padding:2px 7px;">✓ ' + escapeHtml(it.text) + '</span>';
+        }
+        return '<span class="badge badge-gray" style="font-size:11px;padding:2px 7px;">' + escapeHtml(it.text) + '</span>';
+      }).join(' ');
     }
 
     // Older calendar tables have no separate rating_scale field. Keep the
@@ -3931,14 +4247,14 @@
         '<span class="badge badge-gray">' + done + ' af ' + wines.length + ' bedømt</span></div>' +
         (wines.length ? '<ol>' + rows.map(function(row){
           var w = row.wine, my = w.my_rating;
-          var mySummary = my ? vvRenderGuessSummaryHtml(my.note, my.guessed_price) : null;
+          var mySummary = my ? vvRenderGuessSummaryHtml(my.note, my.guessed_price, w) : null;
           return '<li class="stack-sm"><div class="row-between"><strong>' + esc(w.name || 'Vin #' + w.order_index) + '</strong>' +
             (shared ? '<span class="badge badge-gold">Gennemsnit ' + fmtScore(row.avg,scale) + ' / ' + scale + '</span>' : '') +
             '</div><div class="small muted">' +
-            esc([w.name ? 'Vin #' + w.order_index : '',w.producer,w.vintage].filter(Boolean).join(' · ')) +
+            esc([w.name ? 'Vin #' + w.order_index : '',w.producer,w.vintage,w.region,w.grape].filter(Boolean).join(' · ')) +
             '</div><div class="row">' +
             (my ? '<span class="badge badge-green">Din karakter ' + fmtScore(my.score, scale) + ' / ' + scale + '</span>' +
-              mySummary.items.map(function (it) { return '<span class="badge badge-gray">' + esc(it) + '</span>'; }).join('') +
+              mySummary.items.map(function (it) { return '<span class="badge ' + (it.matched === true ? 'badge-green' : 'badge-gray') + '">' + (it.matched === true ? '✓ ' : '') + esc(it.text) + '</span>'; }).join('') +
               (mySummary.note ? '<div class="small muted">' + esc(mySummary.note) + '</div>' : '')
               : '<span class="badge badge-gray">Ikke bedømt</span>') + '</div></li>';
         }).join('') + '</ol>' : '<p class="muted small">Ingen vine i denne smagning.</p>') +
@@ -4163,7 +4479,9 @@
       var isBlind = t.mode === 'blind';
       var isActive = t.status === 'active';
       var wines = t.wines || [];
-      var tMenu = vvTastingInfo(t).menu;
+      var tInfo = vvTastingInfo(t);
+      var tMenu = tInfo.menu;
+      var tTime = tInfo.startTime;
 
       return '' +
         '<div class="container stack" style="max-width:860px;">' +
@@ -4177,7 +4495,7 @@
               '<button type="button" class="btn btn-dark-ghost btn-sm" data-action="refresh-guest-tasting">' + icon('refresh', 13) + ' Opdater</button>' +
             '</div>' +
             '<h1 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(t.title) + '</h1>' +
-            '<div class="small" style="color:#E9D2D7;">' + escapeHtml(formatDateDa(t.tasting_date)) + ' • Skala 1–' + scale + ' • ' + wines.length + ' vine</div>' +
+            '<div class="small" style="color:#E9D2D7;">' + escapeHtml(formatDateDa(t.tasting_date)) + (tTime ? ' kl. ' + escapeHtml(tTime) : '') + ' • Skala 1–' + scale + ' • ' + wines.length + ' vine</div>' +
             (tMenu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(tMenu) + '</span></div>' : '') +
           '</div>' +
 
@@ -4300,7 +4618,7 @@
             '<div>' +
               '<h2 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(activeTasting.title) + '</h2>' +
               '<div class="row small" style="color:#E9D2D7;gap:16px;margin-top:8px;">' +
-                '<span class="row" style="gap:5px;">' + icon('calendar', 14) + ' ' + escapeHtml(formatDateDa(activeTasting.tasting_date)) + '</span>' +
+                '<span class="row" style="gap:5px;">' + icon('calendar', 14) + ' ' + escapeHtml(formatDateDa(activeTasting.tasting_date)) + (vvTastingInfo(activeTasting).startTime ? ' kl. ' + escapeHtml(vvTastingInfo(activeTasting).startTime) : '') + '</span>' +
                 '<span class="row" style="gap:5px;">' + icon('crown', 14) + ' Vært: <strong style="color:#FFFFFF;">' + escapeHtml(aHost.display_name) + '</strong></span>' +
               '</div>' +
             '</div>' +
@@ -4919,7 +5237,7 @@
                         '<div class="row">' +
                           '<span class="badge ' + (t.mode === 'blind' ? 'badge-solid' : 'badge-primary') + '">' + (t.mode === 'blind' ? 'Blindsmagning' : 'Åben smagning') + '</span>' +
                           '<span class="badge badge-green">Afsluttet</span>' +
-                          '<span class="small muted">' + escapeHtml(t.tasting_date) + ' • ' + (t.wines || []).length + ' vine</span>' +
+                          '<span class="small muted">' + escapeHtml(t.tasting_date) + (vvTastingInfo(t).startTime ? ' kl. ' + escapeHtml(vvTastingInfo(t).startTime) : '') + ' • ' + (t.wines || []).length + ' vine</span>' +
                         '</div>' +
                         '<strong style="font-size:16.5px;color:var(--text);">' + escapeHtml(t.title) + '</strong>' +
                         '<div class="small muted">Vært: <strong>' + escapeHtml(host.display_name) + '</strong>' + (vvTastingInfo(t).menu ? ' • Menu: ' + escapeHtml(vvTastingInfo(t).menu) : '') + '</div>' +
@@ -5091,7 +5409,7 @@
                 '<div class="row" style="margin-bottom:6px;">' +
                   '<span class="badge badge-primary">Åben smagning</span>' +
                   '<span class="badge badge-gold">' + icon('crown', 12) + ' Vært: ' + escapeHtml(host.display_name) + '</span>' +
-                  '<span class="small muted">' + escapeHtml(t.tasting_date) + ' • Skala 1–' + scale + ' • ' + (t.wines || []).length + ' flasker</span>' +
+                  '<span class="small muted">' + escapeHtml(t.tasting_date) + (vvTastingInfo(t).startTime ? ' kl. ' + escapeHtml(vvTastingInfo(t).startTime) : '') + ' • Skala 1–' + scale + ' • ' + (t.wines || []).length + ' flasker</span>' +
                 '</div>' +
                 '<h1 style="font-size:26px;color:var(--primary);">' + escapeHtml(t.title) + '</h1>' +
                 (function () {
@@ -5214,7 +5532,7 @@
               '<span class="badge badge-solid">' + icon('eyeOff', 12) + ' Blindsmagning • ' + (bt.wines || []).length + ' vine</span>' +
               '<span class="badge badge-amber">Skjult indtil afsløringen</span>' +
               '<span class="badge badge-gold">' + icon('crown', 12) + ' Vært: ' + escapeHtml(host.display_name) + '</span>' +
-              '<span class="small muted">' + escapeHtml(bt.tasting_date) + ' • Skala 1–' + scale + '</span>' +
+              '<span class="small muted">' + escapeHtml(bt.tasting_date) + (vvTastingInfo(bt).startTime ? ' kl. ' + escapeHtml(vvTastingInfo(bt).startTime) : '') + ' • Skala 1–' + scale + '</span>' +
             '</div>' +
             '<h1 style="font-size:26px;color:var(--primary);">' + escapeHtml(bt.title) + '</h1>' +
             (blindParticipantNames.length ? '<div class="small muted">' + icon('users', 13) + ' <strong>Deltagere (' + blindParticipantNames.length + '):</strong> ' + escapeHtml(blindParticipantNames.join(', ')) + '</div>' : '') +
@@ -5388,6 +5706,7 @@
               '</div>' +
             '</div>' +
             '<div class="reveal-food">' + icon('utensils', 16) + '<div><strong>Spist til vinen:</strong> ' + escapeHtml(w.food_note || 'Ikke angivet') + '</div></div>' +
+            vvRevealWineGuessesHtml(w) +
             '<div class="row-between">' +
               '<div class="row">' +
                 '<button type="button" class="btn btn-dark-ghost btn-sm" data-action="reveal-reset">Start forfra</button>' +
@@ -5423,6 +5742,7 @@
               '</div>' +
             '</div>' +
             finaleGuessAward(bt) +
+            finaleCorrectGuessAward(bt) +
             '<div class="reveal-card stack-sm">' +
               '<h3 style="font-size:18px;color:var(--gold-bright);">Samlet stilling</h3>' +
               res.ranked.map(function (w, idx) {
@@ -5432,6 +5752,7 @@
                       '<strong style="color:#FFF;">' + (w.isTied?'Delt ':'') + w.rank + '. ' + escapeHtml(w.name) + '</strong> <span class="small" style="color:#C9BFC2;">(Vin #' + w.order_index + ')</span>' +
                       '<div class="small" style="color:#C9BFC2;">' + escapeHtml(w.producer || 'Ukendt') + (w.vintage ? ' • ' + escapeHtml(w.vintage) : '') + ' • Medbragt af ' + escapeHtml(w.broughtBy) + ' • ' + fmtPrice(w.price) + ' • Spredning: ' + escapeHtml(w.spread) + '</div>' +
                       '<div class="small" style="color:#F3E5B5;">Spist til vinen: ' + escapeHtml(w.food_note || 'Ikke angivet') + '</div>' +
+                      vvRevealWineHitSummaryLine(w) +
                     '</div>' +
                     '<div style="font-family:var(--font-serif);font-size:22px;font-weight:700;color:var(--gold-bright);">' + fmtScore(w.avg, scale) + '</div>' +
                   '</div>';
@@ -6773,12 +7094,15 @@
       if (!d) return;
       var titleEl = document.getElementById('nt-title');
       var dateEl = document.getElementById('nt-date');
+      var hourEl = document.getElementById('nt-start-hour');
+      var minEl = document.getElementById('nt-start-minute');
       var modeEl = document.getElementById('nt-mode');
       var hostEl = document.getElementById('nt-host');
       var scaleEl = document.getElementById('nt-scale');
       var menuEl = document.getElementById('nt-menu');
       if (titleEl) d.title = titleEl.value;
       if (dateEl) d.date = dateEl.value;
+      if (hourEl && minEl) d.startTime = hourEl.value + ':' + minEl.value;
       if (modeEl) d.mode = modeEl.value;
       if (hostEl) d.hostMemberId = hostEl.value;
       if (scaleEl) d.scale = parseInt(scaleEl.value, 10) || 10;
@@ -6903,14 +7227,18 @@
         '</div>' +
         '<div class="modal-body">' +
           (errorMsg ? '<div class="inline-error">' + escapeHtml(errorMsg) + '</div>' : '') +
+          '<div class="field">' +
+            '<label>Titel / Tema *</label>' +
+            '<input type="text" class="input" id="nt-title" value="' + escapeHtml(d.title) + '" placeholder="fx Barolo &amp; Piemonte Aften" />' +
+          '</div>' +
           '<div class="grid-2">' +
-            '<div class="field">' +
-              '<label>Titel / Tema *</label>' +
-              '<input type="text" class="input" id="nt-title" value="' + escapeHtml(d.title) + '" placeholder="fx Barolo &amp; Piemonte Aften" />' +
-            '</div>' +
             '<div class="field">' +
               '<label>Dato</label>' +
               '<input type="date" class="input" id="nt-date" value="' + escapeHtml(d.date) + '" />' +
+            '</div>' +
+            '<div class="field">' +
+              '<label>Tidspunkt</label>' +
+              buildTime24SelectsHtml('nt-start-hour', 'nt-start-minute', '', '', d.startTime || '18:30') +
             '</div>' +
           '</div>' +
           '<div class="' + (d.lockMode ? 'grid-2' : 'grid-3') + '">' +
@@ -6973,6 +7301,7 @@
       state.newTastingDraft = {
         title: '',
         date: TODAY_ISO,
+        startTime: '18:30',
         mode: preMode || 'open',
         lockMode: Boolean(preMode),
         hostMemberId: me ? me.id : (state.members[0] ? state.members[0].id : ''),
@@ -7002,7 +7331,7 @@
             '<div class="row" style="margin-bottom:4px;">' +
               '<span class="badge ' + (t.mode === 'blind' ? 'badge-solid' : 'badge-primary') + '">' + (t.mode === 'blind' ? 'Blindsmagning' : 'Åben smagning') + '</span>' +
               '<span class="badge badge-green">Afsluttet</span>' +
-              '<span class="small muted">' + escapeHtml(t.tasting_date) + '</span>' +
+              '<span class="small muted">' + escapeHtml(t.tasting_date) + (vvTastingInfo(t).startTime ? ' kl. ' + escapeHtml(vvTastingInfo(t).startTime) : '') + '</span>' +
             '</div>' +
             '<h3 style="font-size:21px;color:var(--primary);">' + escapeHtml(t.title) + '</h3>' +
           '</div>' +
@@ -7044,10 +7373,13 @@
                     '<div class="stack-sm" style="gap:6px;padding-top:6px;border-top:1px solid var(--border);">' +
                       w.ratings.map(function (r) {
                         var rName = r.member_id ? getMemberById(r.member_id).display_name : (r.guest_name || 'Gæst');
-                        var rSum = vvRenderGuessSummaryHtml(r.note, r.guessed_price);
+                        var rSum = vvRenderGuessSummaryHtml(r.note, r.guessed_price, w);
                         return '' +
                           '<div class="row-between small" style="background:var(--bg);padding:7px 10px;border-radius:8px;">' +
-                            '<div><strong>' + escapeHtml(rName) + '</strong>' + (rSum.note ? ': <span class="muted">' + escapeHtml(rSum.note) + '</span>' : '') + (rSum.items.length ? ' <span class="muted">(' + escapeHtml(rSum.items.join(' • ')) + ')</span>' : '') + '</div>' +
+                            '<div class="stack-sm" style="gap:4px;">' +
+                              '<div><strong>' + escapeHtml(rName) + '</strong>' + (rSum.note ? ': <span class="muted">' + escapeHtml(rSum.note) + '</span>' : '') + '</div>' +
+                              (rSum.items.length ? '<div class="row" style="gap:5px;">' + vvGuessInlineChipsHtml(rSum.items) + '</div>' : '') +
+                            '</div>' +
                             '<strong style="color:var(--primary);">' + fmtScore(r.score, scale) + ' / ' + scale + '</strong>' +
                           '</div>';
                       }).join('') +
@@ -7429,8 +7761,11 @@
         '<form data-form="save-tasting-details" data-tasting="' + t.id + '">' +
           '<div class="modal-body">' +
             '<div class="field"><label>Titel / Tema *</label><input type="text" class="input" name="title" value="' + escapeHtml(t.title) + '" required /></div>' +
-            '<div class="grid-3">' +
+            '<div class="grid-2">' +
               '<div class="field"><label>Dato *</label><input type="date" class="input" name="tasting_date" value="' + escapeHtml(t.tasting_date || TODAY_ISO) + '" required /></div>' +
+              '<div class="field"><label>Tidspunkt</label>' + buildTime24SelectsHtml('', '', 'start_hour', 'start_minute', vvTastingInfo(t).startTime || '18:30') + '</div>' +
+            '</div>' +
+            '<div class="grid-2">' +
               '<div class="field"><label>Vært</label><select class="select" name="host_member_id">' +
                 state.members.map(function (m) {
                   return '<option value="' + m.id + '"' + (m.id === t.host_member_id ? ' selected' : '') + '>' + escapeHtml(m.display_name) + '</option>';
@@ -7478,7 +7813,7 @@
         return {
           tastingId:w.tastingId, tastingTitle:w.tastingTitle, tastingDate:w.tastingDate || '',
           tastingMode:w.tastingMode, scale:entry.scale, wineName:w.name || 'Unavngiven vin',
-          producer:w.producer, vintage:w.vintage, wineType:w.type || 'Vin', price:w.price,
+          producer:w.producer, vintage:w.vintage, region:w.region, grape:w.grape, wineType:w.type || 'Vin', price:w.price,
           score:entry.score, norm10:entry.norm10, note:entry.rating.note || '',
           guessedPrice:entry.rating.guessed_price || null
         };
@@ -7516,8 +7851,9 @@
                         '</div>' +
                         '<strong style="font-size:15.5px;">' + escapeHtml(e.wineName) + (e.vintage ? ' (' + escapeHtml(e.vintage) + ')' : '') + '</strong>' +
                         (function () {
-                          var mSum = vvRenderGuessSummaryHtml(e.note, e.guessedPrice);
-                          return '<div class="small muted">' + escapeHtml(e.producer || 'Ukendt producent') + (e.price ? ' • Pris: ' + fmtPrice(e.price) : '') + (mSum.items.length ? ' • ' + escapeHtml(mSum.items.join(' • ')) : '') + '</div>' +
+                          var mSum = vvRenderGuessSummaryHtml(e.note, e.guessedPrice, { name: e.wineName, producer: e.producer, vintage: e.vintage, region: e.region, grape: e.grape });
+                          return '<div class="small muted">' + escapeHtml(e.producer || 'Ukendt producent') + (e.price ? ' • Pris: ' + fmtPrice(e.price) : '') + '</div>' +
+                            (mSum.items.length ? '<div class="row" style="gap:5px;margin-top:5px;">' + vvGuessInlineChipsHtml(mSum.items) + '</div>' : '') +
                             (mSum.note ? '<div class="small" style="margin-top:6px;font-style:italic;color:var(--text);">"' + escapeHtml(mSum.note) + '"</div>' : '');
                         })() +
                       '</div>' +
@@ -8156,7 +8492,8 @@
           var mode = sev.theme === 'open' ? 'open' : 'blind';
           var plannedWines = getCalendarPlannedWines(sev);
           var calInfo = vvCalendarInfo(sev);
-          var startedMenu = buildMenuWithMeta(calInfo.menu, { voteFields: calInfo.voteFields });
+          var calStartTime = formatTimeShort(sev.start_time);
+          var startedMenu = buildMenuWithMeta(calInfo.menu, { voteFields: calInfo.voteFields, startTime: calStartTime });
           var newT = await sb.from('tastings').insert({
             club_id: state.club.id,
             title: sev.title,
@@ -8203,6 +8540,7 @@
           }
 
           cacheVoteFieldsLocal('vv_tasting_vote_fields_', newT.data.id, calInfo.voteFields);
+          cacheStartTimeLocal(newT.data.id, calStartTime);
           var yesIds = vvCalendarReplies(sev).filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
           var calParticipants = null;
           if (yesIds.length || sev.host_member_id) {
@@ -8346,7 +8684,7 @@
             p_mode: d.mode,
             p_host_member_id: d.hostMemberId || null,
             p_rating_scale: d.scale,
-            p_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields }),
+            p_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
             p_wines: winePayload
           });
 
@@ -8358,7 +8696,7 @@
               club_id: state.club.id,
               title: d.title.trim(),
               tasting_date: d.date || TODAY_ISO,
-              menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields }),
+              menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
               mode: d.mode,
               status: 'active',
               host_member_id: d.hostMemberId || null,
@@ -8392,6 +8730,7 @@
           }
 
           cacheVoteFieldsLocal('vv_tasting_vote_fields_', createdId, d.voteFields || []);
+          cacheStartTimeLocal(createdId, d.startTime || '18:30');
           var savedParticipants = await saveTastingParticipants(createdId, d.participantIds || []);
           closeModal();
           state.activeTastingId = createdId;
@@ -8957,11 +9296,13 @@
           if (!td) return;
           var tdScale = Number(fd.get('rating_scale')) || Number(td.rating_scale) || 10;
           var updatedVoteFields = normalizeVoteFields(fd.getAll('edit-vote-field'));
+          var editH = fd.get('start_hour'), editM = fd.get('start_minute');
+          var updatedStartTime = (editH && editM) ? (String(editH).padStart(2, '0') + ':' + String(editM).padStart(2, '0')) : vvTastingInfo(td).startTime;
           var edits = {
             title: tdTitle,
             tasting_date: fd.get('tasting_date') || TODAY_ISO,
             host_member_id: fd.get('host_member_id') || null,
-            menu: buildMenuWithMeta(fd.get('menu'), { voteFields: updatedVoteFields })
+            menu: buildMenuWithMeta(fd.get('menu'), { voteFields: updatedVoteFields, startTime: updatedStartTime })
           };
           // Do not write a scale at all on unrelated edits. Before a change,
           // verify server-side votes as well as votes on the cached bottles.
@@ -8994,6 +9335,7 @@
             return;
           }
           cacheVoteFieldsLocal('vv_tasting_vote_fields_', td.id, updatedVoteFields);
+          cacheStartTimeLocal(td.id, updatedStartTime);
           var cached = cacheParticipants(td.id,memberIds);
           closeModal();
           announceHostSave('Smagningen er opdateret.', {ok:!legacy,localOnly:legacy && cached});
@@ -9001,8 +9343,8 @@
         });
       } else if (type === 'save-menu') {
         var menuTasting = getTasting(form.dataset.tasting);
-        var preservedVoteFields = menuTasting ? vvTastingInfo(menuTasting).voteFields : [];
-        var mRes = await sb.from('tastings').update({ menu: buildMenuWithMeta(fd.get('menu'), { voteFields: preservedVoteFields }) }).eq('id', form.dataset.tasting);
+        var menuInfo = menuTasting ? vvTastingInfo(menuTasting) : { voteFields: [], startTime: '' };
+        var mRes = await sb.from('tastings').update({ menu: buildMenuWithMeta(fd.get('menu'), { voteFields: menuInfo.voteFields, startTime: menuInfo.startTime }) }).eq('id', form.dataset.tasting);
         if (mRes.error) showToast('Fejl: ' + mRes.error.message, { type: 'error' });
         else {
           closeModal();
