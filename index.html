@@ -254,10 +254,11 @@
       gap: 7px;
       background: var(--surface-soft);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 6px 11px;
-      font-size: 13px;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12.5px;
       font-weight: 600;
+      line-height: 1.5;
       color: var(--text);
     }
     body.reveal-mode .user-pill {
@@ -1510,7 +1511,7 @@
       .brand-title {font-size:18px;}
       .brand-slug {font-size:10.5px;}
       .brand-club {font-size:11px;}
-      .user-pill {font-size:12px; white-space:nowrap; overflow:hidden;display:block;text-overflow:ellipsis;max-width:calc(100vw - 222px);}
+      .user-pill {font-size:12.5px; height:42px; line-height:40px; padding:0 11px; white-space:nowrap; overflow:hidden; display:block; text-overflow:ellipsis; max-width:calc(100vw - 222px);}
       .btn,.close-btn,.club-menu-item,.tab-btn,.quick-count-btn {min-height:42px;}
       .input,.select,.textarea,select,textarea,input[type=text],input[type=number],input[type=email],input[type=password] {font-size:16px!important;}
       .modal-backdrop {padding:8px;}
@@ -4511,12 +4512,12 @@
         }).join('') + '</ul>';
       }
       var regular = group.all.filter(function (g) { return g.count >= 2; });
-      var shown = regular.length ? regular : group.all;
-      var tail = group.all.slice(Math.min(3,shown.length));
+      var shown = group.all.slice(0, 3);
+      var tail = group.all.slice(3);
       var desc = regular.length ? 'Snit ud af 10 · mindst to vine først' : 'Foreløbige point ud af 10 · kun én vin pr. ' + (isGrape ? 'drue' : 'område');
       return '<section class="vv-taste-column' + (isGrape ? '' : ' vv-taste-place') + '"><' + level + '>' +
         icon(isGrape ? 'wine' : 'mapPin',17) + title + '</' + level + '>' +
-        (group.tagged ? '<p class="vv-taste-lead">' + desc + '</p>' + rows(shown.slice(0,3)) +
+        (group.tagged ? '<p class="vv-taste-lead">' + desc + '</p>' + rows(shown) +
           (tail.length ? '<details class="vv-taste-more"><summary>Vis resten (' + tail.length + ')</summary>' + rows(tail) + '</details>' : '') +
           (group.tagged < total ? '<p class="vv-taste-copy" style="margin-top:9px;">' + (isGrape ? 'Drue' : 'Område') + ' angivet for ' + group.tagged + ' af ' + total + ' vine.</p>' : '')
           : '<p class="vv-taste-copy" style="margin-top:8px;">' + missing + ' En administrator kan tilføje dem via “Rediger” i historikken.</p>') +
@@ -4554,12 +4555,21 @@
         '</section>';
     }
 
+    function vvTasteCalcHtml(label) {
+      return '<details><summary>' + (label || 'Sådan beregnes profilen') + '</summary><div class="vv-taste-copy">' +
+        '<p>Profilen bruger medlemmets egne point på afsluttede og afslørede vine. Alle karakterer omregnes til 10 point. Både 4/5 og 80/100 svarer til 8/10. Hver flaske tæller én gang.</p>' +
+        '<p>Druer og områder med mindst to vine står først, sorteret efter gennemsnit. En blandingsvin tæller én gang for hver angivet drue. Vine uden drue eller område udelades kun fra den pågældende liste.</p>' +
+        '<p>Vi sammenligner kun klubmedlemmers point på de samme flasker. Vi tager den absolutte forskel for hver vin og beregner gennemsnittet. Jo mindre forskel, desto tættere ligger karaktererne. Medlemmer med færre end tre fælles vine vises uden placering.</p>' +
+      '</div></details>';
+    }
+
     function vvTasteSection(p, mode) {
       var demo = mode === 'demo', inline = mode === 'archive';
       var me = demo ? null : getCurrentMember(), own = demo || !!(me && me.id === p.member.id);
       var section = inline ? 'h2' : 'h3', level = inline ? 'h3' : 'h4';
       var heading = demo ? 'Din smagsprofil i demoen' : own ? 'Min smagsprofil' : 'Smagsprofil for ' + escapeHtml(p.member.display_name);
       var n = p.n, members = inline ? state.members.filter(function (m) { return m.id !== p.member.id; }) : [];
+      var showCalc = !demo && n > 0;
       var accountText = own ? 'Giv point som medlem. Efter smagningen kan du se dine favoritdruer og vinområder og finde ud af, hvem der deler din smag.' :
         'Her vises de personlige favoritter, når medlemmet har givet point i en afsluttet smagning.';
       return '<section class="vv-taste"><header class="vv-taste-head"><div><' + section + '>' + heading + '</' + section + '>' +
@@ -4570,12 +4580,8 @@
           '">Mine bedømmelser</button>' : '') + '</header>' +
         (n ? '<div class="vv-taste-grid">' + vvTasteFavourite(p.grapes,true,n,level) + vvTasteFavourite(p.regions,false,n,level) +
           vvTasteComparison(p,own,demo,level) + '</div>' : '<p class="vv-taste-empty">' + accountText + '</p>') +
-        (members.length || n ? '<div class="vv-taste-foot">' +
-          (n ? '<details><summary>Sådan beregnes profilen</summary><div class="vv-taste-copy">' +
-            '<p>Profilen bruger medlemmets egne point på afsluttede og afslørede vine. Alle karakterer omregnes til 10 point. Både 4/5 og 80/100 svarer til 8/10. Hver flaske tæller én gang.</p>' +
-            '<p>Druer og områder med mindst to vine står først, sorteret efter gennemsnit. En blandingsvin tæller én gang for hver angivet drue. Vine uden drue eller område udelades kun fra den pågældende liste.</p>' +
-            '<p>Vi sammenligner kun klubmedlemmers point på de samme flasker. Vi tager den absolutte forskel for hver vin og beregner gennemsnittet. Jo mindre forskel, desto tættere ligger karaktererne. Medlemmer med færre end tre fælles vine vises uden placering.</p>' +
-          '</div></details>' : '') +
+        (members.length || showCalc ? '<div class="vv-taste-foot">' +
+          (showCalc ? vvTasteCalcHtml() : '') +
           (members.length ? '<details><summary>Andre smagsprofiler i klubben (' + members.length + ')</summary><div class="row">' +
             members.slice().sort(function (a,b) { return String(a.display_name).localeCompare(String(b.display_name),'da'); }).map(function (m) {
               return '<button type="button" class="btn btn-outline btn-sm" data-action="open-member-history" data-member="' +
@@ -4606,7 +4612,7 @@
       [
         ['Barbaresco','Nebbiolo','Piemonte, Italien',9,9,7.5,8],
         ['Chablis','Chardonnay','Bourgogne, Frankrig',8.5,8,7.5,9],
-        ['Gigondas','Grenache / Syrah','Rhône, Frankrig',7.5,8,9,6.5],
+        ['Gigondas','Grenache','Rhône, Frankrig',7.5,8,9,6.5],
         ['Langhe Nebbiolo','Nebbiolo','Piemonte, Italien',9,9.5,8,7.5],
         ['Pouilly-Fuissé','Chardonnay','Bourgogne, Frankrig',8,8,6,9]
       ].forEach(function (row,i) {
@@ -5293,6 +5299,12 @@
                 '</article>';
             }).join('') +
           '</div>' +
+
+          '<section class="vv-taste">' +
+            '<div class="vv-taste-foot" style="border-top:none;border-radius:16px;">' +
+              vvTasteCalcHtml('Sådan beregnes smagsprofilerne') +
+            '</div>' +
+          '</section>' +
         '</div>';
     }
 
@@ -5458,72 +5470,89 @@
       var slotsWrap = document.getElementById('cal-wine-slots');
       if (slotsWrap) {
         d.editedWineList = true;
-        var arr = [];
-        var existing = Array.isArray(d.wines) ? d.wines : [];
-        for (var i = 0; i < existing.length; i++) {
-          var prev = existing[i] || {};
-          var nEl = document.getElementById('cal-wine-name-' + i);
-          var pEl = document.getElementById('cal-wine-prod-' + i);
-          var vEl = document.getElementById('cal-wine-vintage-' + i);
-          var tEl = document.getElementById('cal-wine-type-' + i);
-          var prEl = document.getElementById('cal-wine-price-' + i);
+        if (!Array.isArray(d.wines)) d.wines = [];
+        var count = typeof d.wineCount === 'number' ? d.wineCount : d.wines.length;
+        d.wineCount = count;
+        for (var i = 0; i < count; i++) {
+          var prev = d.wines[i] || {};
+          var name = hostWineValue('cal', 'name', i, prev.name);
+          var sample = prev.sample && prev.sample.name !== name ? prev.sample : null;
+          var more = document.getElementById('cal-wine-more-' + i);
+          var rawPrice = hostWineValue('cal', 'price', i, prev.price);
           var bEl = document.getElementById('cal-wine-brought-' + i);
-          var fEl = document.getElementById('cal-wine-food-' + i);
-          var rawPrice = prEl ? prEl.value.trim() : '';
-          arr.push({
-            name: nEl ? nEl.value : (prev.name || ''),
-            producer: pEl ? pEl.value : (prev.producer || ''),
-            vintage: vEl ? vEl.value : (prev.vintage || ''),
-            region: hostWineValue('cal','region',i,prev.region),
-            grape: hostWineValue('cal','grape',i,prev.grape),
-            wine_type: tEl ? tEl.value : (prev.wine_type || 'Rød'),
+          var row = {
+            name: name,
+            producer: hostWineValue('cal', 'prod', i, prev.producer),
+            food_note: hostWineValue('cal', 'food', i, prev.food_note),
+            vintage: hostWineValue('cal', 'vintage', i, prev.vintage),
+            region: hostWineValue('cal', 'region', i, prev.region),
+            grape: hostWineValue('cal', 'grape', i, prev.grape),
+            wine_type: hostWineValue('cal', 'type', i, prev.wine_type) || 'Rød',
             price: rawPrice !== '' ? Number(rawPrice) : null,
             brought_by_member_id: bEl ? (bEl.value || '') : (prev.brought_by_member_id || ''),
-            food_note: fEl ? fEl.value : (prev.food_note || '')
-          });
+            expanded: more ? more.open : !!prev.expanded,
+            sample: sample ? null : prev.sample
+          };
+          if (sample) {
+            var keys = {producer:'prod', food_note:'food', vintage:'vintage', region:'region', grape:'grape', wine_type:'type', price:'price'};
+            Object.keys(keys).forEach(function (key) {
+              if (String(row[key]) !== String(sample[key])) return;
+              row[key] = key === 'price' ? null : (key === 'wine_type' ? 'Rød' : '');
+              var input = document.getElementById('cal-wine-' + keys[key] + '-' + i);
+              if (input) input.value = row[key] == null ? '' : row[key];
+            });
+          }
+          d.wines[i] = row;
         }
-        d.wines = arr;
       }
     }
 
     function buildCalWineSlotsHtml(d) {
-      var wines = Array.isArray(d.wines) ? d.wines : [];
-      if (!wines.length) {
+      var count = typeof d.wineCount === 'number' ? d.wineCount : (Array.isArray(d.wines) ? d.wines.length : 0);
+      if (!count) {
         return '' +
           '<div class="small muted" style="text-align:center;padding:12px 6px;">' +
-            'Ingen flasker tilføjet endnu. Tilføj dem nu, så de automatisk er klar når smagningen går live – eller vent til aftenen.' +
+            'Ingen flasker tilføjet endnu. Vælg antal vine ovenfor, så de automatisk er klar når smagningen går live – eller vent til aftenen.' +
           '</div>';
       }
       var types = ['Rød', 'Hvid', 'Rosé', 'Bobler', 'Dessert', 'Orange'];
-      return wines.map(function (w, i) {
+      var slotsHtml = '';
+      for (var i = 0; i < count; i++) {
+        var w = (d.wines && d.wines[i]) || {};
+        var num = i + 1;
         var broughtVal = w.brought_by_member_id || d.host_member_id || '';
-        return '' +
+        slotsHtml += '' +
           '<div class="cal-wine-card">' +
-            '<div class="cal-wine-row-top">' +
-              '<span class="badge badge-primary" style="justify-content:center;">#' + (i + 1) + '</span>' +
-              '<input type="text" class="input" aria-label="Vinnavn på vin ' + (i + 1) + '" id="cal-wine-name-' + i + '" value="' + escapeHtml(w.name || '') + '" placeholder="Vinnavn (f.eks. Barolo)" />' +
-              '<input type="text" class="input cal-w-prod" aria-label="Producent på vin ' + (i + 1) + '" id="cal-wine-prod-' + i + '" value="' + escapeHtml(w.producer || '') + '" placeholder="Producent" />' +
-              '<input type="text" class="input cal-w-vintage" aria-label="Årgang på vin ' + (i + 1) + '" id="cal-wine-vintage-' + i + '" value="' + escapeHtml(w.vintage || '') + '" placeholder="Årgang" />' +
-              '<button type="button" class="close-btn" style="padding:4px 6px;font-size:15px;" title="Fjern flaske" aria-label="Fjern vin ' + (i + 1) + '" data-action="cal-remove-wine" data-index="' + i + '">✕</button>' +
+            '<div class="wine-slot-row">' +
+              '<span class="badge badge-gray" style="justify-content:center;">#' + num + '</span>' +
+              '<input type="text" class="input" aria-label="Navn på vin ' + num + '" id="cal-wine-name-' + i + '" value="' + escapeHtml(w.name || '') + '" placeholder="Vin ' + num + ' (valgfri nu)" />' +
+              '<input type="text" class="input" aria-label="Producent af vin ' + num + '" id="cal-wine-prod-' + i + '" value="' + escapeHtml(w.producer || '') + '" placeholder="Producent" />' +
+              '<input type="text" class="input" aria-label="Mad til vin ' + num + '" id="cal-wine-food-' + i + '" value="' + escapeHtml(w.food_note || '') + '" placeholder="Spist til vinen" />' +
             '</div>' +
-            hostGrapeRegion('cal', w, i) +
-            '<div class="cal-wine-row-bot">' +
-              '<select class="select" id="cal-wine-type-' + i + '" aria-label="Vintype">' +
-                types.map(function (tp) {
-                  return '<option value="' + tp + '"' + ((w.wine_type || 'Rød') === tp ? ' selected' : '') + '>' + tp + '</option>';
-                }).join('') +
-              '</select>' +
-              '<input type="number" class="input" aria-label="Pris i kroner på vin ' + (i + 1) + '" id="cal-wine-price-' + i + '" value="' + (w.price !== null && w.price !== undefined && w.price !== '' ? escapeHtml(w.price) : '') + '" placeholder="Pris (kr.)" min="0" step="0.01" />' +
-              '<select class="select" id="cal-wine-brought-' + i + '" aria-label="Medbragt af">' +
-                '<option value="">Medbragt af...</option>' +
-                state.members.map(function (m) {
-                  return '<option value="' + m.id + '"' + (m.id === broughtVal ? ' selected' : '') + '>' + escapeHtml(m.display_name) + '</option>';
-                }).join('') +
-              '</select>' +
-              '<input type="text" class="input" aria-label="Madnote på vin ' + (i + 1) + '" id="cal-wine-food-' + i + '" value="' + escapeHtml(w.food_note || '') + '" placeholder="Spist til vinen (valgfri)" />' +
-            '</div>' +
+            '<details class="vv-wine-more" id="cal-wine-more-' + i + '"' + (w.expanded ? ' open' : '') + '>' +
+              '<summary>Drue, område, type, årgang, pris og medbragt af</summary>' +
+              '<div class="vv-bottle-meta">' +
+                '<select class="select" id="cal-wine-type-' + i + '" aria-label="Type for vin ' + num + '">' +
+                  types.map(function (tp) {
+                    return '<option value="' + tp + '"' + ((w.wine_type || 'Rød') === tp ? ' selected' : '') + '>' + tp + '</option>';
+                  }).join('') +
+                '</select>' +
+                '<input type="text" class="input" aria-label="Årgang for vin ' + num + '" id="cal-wine-vintage-' + i + '" value="' + escapeHtml(w.vintage || '') + '" placeholder="Årgang" />' +
+                '<input type="number" class="input" aria-label="Pris i kroner på vin ' + num + '" id="cal-wine-price-' + i + '" value="' + (w.price !== null && w.price !== undefined && w.price !== '' ? escapeHtml(w.price) : '') + '" placeholder="Pris (kr.)" min="0" step="0.01" />' +
+              '</div>' +
+              hostGrapeRegion('cal', w, i) +
+              '<div style="margin-top:7px;">' +
+                '<select class="select" id="cal-wine-brought-' + i + '" aria-label="Medbragt af for vin ' + num + '">' +
+                  '<option value="">Medbragt af...</option>' +
+                  state.members.map(function (m) {
+                    return '<option value="' + m.id + '"' + (m.id === broughtVal ? ' selected' : '') + '>' + escapeHtml(m.display_name) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+            '</details>' +
           '</div>';
-      }).join('');
+      }
+      return slotsHtml;
     }
 
     function updateCalWineSlotsInPlace() {
@@ -5535,9 +5564,15 @@
         renderCalendarEventModal(null);
         return;
       }
-      var count = (d.wines || []).length;
-      badgeEl.textContent = count + (count === 1 ? ' flaske' : ' flasker');
+      var count = typeof d.wineCount === 'number' ? d.wineCount : (d.wines || []).length;
+      badgeEl.textContent = count === 1 ? '1 vin' : (count + ' vine');
       slotsEl.innerHTML = buildCalWineSlotsHtml(d);
+      var titleEl = document.getElementById('cal-inp-title');
+      if (titleEl && titleEl.value !== d.title) titleEl.value = d.title;
+      var btns = document.querySelectorAll('.quick-count-btn[data-action="cal-set-count"]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', parseInt(btns[i].dataset.count, 10) === count);
+      }
     }
 
     function renderCalendarEventModal(errorMsg) {
@@ -5572,6 +5607,7 @@
             icon('wine', 14) + ' Smagningen er allerede startet – redigér eller tilføj flasker direkte under fanen <strong>Smagninger</strong>.' +
           '</div>';
       } else if (!canEditWines) {
+        var hiddenCount = typeof d.wineCount === 'number' ? d.wineCount : d.wines.length;
         winesSectionHtml = '' +
           '<div class="card-soft stack-sm" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
             '<div class="row">' +
@@ -5579,29 +5615,33 @@
               '<strong style="color:var(--primary);">Skjulte flasker (Blindsmagning)</strong>' +
             '</div>' +
             '<p class="small muted">' +
-              (d.wines.length > 0
-                ? ('<strong>' + d.wines.length + ' flasker</strong> er forberedt af <strong>' + escapeHtml(hostObj.display_name) + '</strong>. De er skjult her, så aftenen forbliver en blindsmagning.')
+              (hiddenCount > 0
+                ? ('<strong>' + hiddenCount + (hiddenCount === 1 ? ' flaske' : ' flasker') + '</strong> er forberedt af <strong>' + escapeHtml(hostObj.display_name) + '</strong>. De er skjult her, så aftenen forbliver en blindsmagning.')
                 : ('Kun aftenens vært (<strong>' + escapeHtml(hostObj.display_name) + '</strong>) kan tilføje og se de skjulte flasker til en blindsmagning.')) +
             '</p>' +
           '</div>';
       } else {
-        var count = d.wines.length;
+        var count = typeof d.wineCount === 'number' ? d.wineCount : d.wines.length;
+        d.wineCount = count;
         winesSectionHtml = '' +
           '<div class="field">' +
             '<div class="row-between">' +
-              '<label>Planlagte flasker <span class="badge badge-primary" id="cal-wine-count-badge" style="margin-left:4px;">' + count + (count === 1 ? ' flaske' : ' flasker') + '</span></label>' +
-              '<div class="row" style="gap:6px;">' +
-                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="3">+ 3</button>' +
-                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="4">+ 4</button>' +
-                  '<button type="button" class="quick-count-btn" data-action="cal-quick-add-wines" data-count="6">+ 6</button>' +
-                '<button type="button" class="btn btn-outline btn-sm" data-action="cal-add-wine">+ Tilføj flaske</button>' +
-              '</div>' +
+              '<label>Antal vine (0 – 15)</label>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="cal-fill-samples">' + icon('sparkles', 13) + ' Udfyld tomme felter med eksempelvine</button>' +
+            '</div>' +
+            '<div class="row">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="cal-adj-count" data-delta="-1">−</button>' +
+              '<span class="badge badge-primary" id="cal-wine-count-badge" style="font-size:14px;padding:6px 14px;">' + (count === 1 ? '1 vin' : (count + ' vine')) + '</span>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="cal-adj-count" data-delta="1">+</button>' +
+              [3, 4, 6, 8, 10].map(function (n) {
+                return '<button type="button" class="quick-count-btn ' + (count === n ? 'active' : '') + '" data-action="cal-set-count" data-count="' + n + '">' + n + '</button>';
+              }).join('') +
             '</div>' +
             (d.mode === 'blind'
               ? '<p class="small muted" style="font-size:12px;">' + icon('eyeOff', 12) + ' Blindsmagning: Kun du (værten) kan se disse flasker, indtil afsløringen starter.</p>'
               : '') +
-            '<p class="small muted">Tilføj drue og område til smagsprofilerne. Navnløse flasker får automatisk et nummer.</p>' +
-            '<div class="card-soft stack-sm" id="cal-wine-slots" style="gap:10px;">' +
+            '<p class="small muted">Angiv drue og område under hver vin for at se dem i smagsprofilerne.</p>' +
+            '<div class="card-soft stack-sm" id="cal-wine-slots" style="gap:8px;">' +
               buildCalWineSlotsHtml(d) +
             '</div>' +
           '</div>';
@@ -5624,7 +5664,7 @@
               '<input type="date" class="input" id="cal-inp-event_date" value="' + escapeHtml(d.event_date) + '" />' +
             '</div>' +
             '<div class="field">' +
-              '<label>Mødetid (24-timers ur) *</label>' +
+              '<label>Mødetid *</label>' +
               '<div class="time-24-wrap">' +
                 '<select class="select" id="cal-inp-start_hour" aria-label="Timer">' + hourOptions.join('') + '</select>' +
                 '<span class="time-24-sep">:</span>' +
@@ -7684,6 +7724,7 @@
           location: '',
           rating_scale: vvCalendarInfo().scale,
           planned_menu: '',
+          wineCount: 0,
           wines: []
         };
         renderCalendarEventModal(null);
@@ -7704,35 +7745,52 @@
             location: eev.location || '',
             rating_scale: vvCalendarInfo(eev).scale,
             planned_menu: vvCalendarInfo(eev).menu || '',
+            wineCount: existingWines.length,
             wines: existingWines
           };
           renderCalendarEventModal(null);
         }
-      } else if (action === 'cal-add-wine' || action === 'cal-quick-add-wines') {
+      } else if (action === 'cal-adj-count') {
         syncCalendarDraftFromDom();
-        var calDraft = state.calendarDraft;
-        if (!calDraft) return;
-        var qCount = action === 'cal-add-wine' ? 1 : Math.max(1, Math.min(15, parseInt(btn.dataset.count, 10) || 1));
-        if (calDraft.wines.length + qCount > 15) {
-          showToast('Du kan planlægge op til 15 flasker. Vælg et lavere antal.', {type:'error'});
-          return;
+        if (state.calendarDraft) {
+          var curCalCount = typeof state.calendarDraft.wineCount === 'number' ? state.calendarDraft.wineCount : (state.calendarDraft.wines || []).length;
+          state.calendarDraft.wineCount = Math.max(0, Math.min(15, curCalCount + (parseInt(btn.dataset.delta, 10) || 0)));
+          state.calendarDraft.editedWineList = true;
+          updateCalWineSlotsInPlace();
         }
-        for (var qi = 0; qi < qCount; qi++) {
-          calDraft.wines.push({name:'', producer:'', vintage:'', region:'', grape:'', wine_type:'Rød', price:null,
-            brought_by_member_id:calDraft.host_member_id || '', food_note:''});
-        }
-        updateCalWineSlotsInPlace();
-      } else if (action === 'cal-remove-wine') {
+      } else if (action === 'cal-set-count') {
         syncCalendarDraftFromDom();
-        if (state.calendarDraft && Array.isArray(state.calendarDraft.wines)) {
-          var rIdx = parseInt(btn.dataset.index, 10);
-          if (!isNaN(rIdx) && rIdx >= 0 && rIdx < state.calendarDraft.wines.length) {
-            var toRemove = state.calendarDraft.wines[rIdx];
-            if (wineHasValues(toRemove) && !window.confirm('Fjern vin ' + (rIdx + 1) + ' fra planen?')) return;
-            state.calendarDraft.wines.splice(rIdx, 1);
+        if (state.calendarDraft) {
+          state.calendarDraft.wineCount = Math.max(0, Math.min(15, parseInt(btn.dataset.count, 10) || 0));
+          state.calendarDraft.editedWineList = true;
+          updateCalWineSlotsInPlace();
+        }
+      } else if (action === 'cal-fill-samples') {
+        syncCalendarDraftFromDom();
+        if (state.calendarDraft) {
+          if (!Array.isArray(state.calendarDraft.wines)) state.calendarDraft.wines = [];
+          if (!state.calendarDraft.wineCount) state.calendarDraft.wineCount = 4;
+          var calCnt = state.calendarDraft.wineCount;
+          var calAddedSamples = 0;
+          for (var csi = 0; csi < calCnt; csi++) {
+            if (wineHasValues(state.calendarDraft.wines[csi])) continue;
+            var calSample = SAMPLE_WINES[csi % SAMPLE_WINES.length];
+            state.calendarDraft.wines[csi] = Object.assign({}, calSample, {
+              brought_by_member_id: state.calendarDraft.host_member_id || '',
+              sample: calSample,
+              expanded: true
+            });
+            calAddedSamples++;
           }
-          if (state.calendarDraft.wines.length === 0) renderCalendarEventModal(null);
-          else updateCalWineSlotsInPlace();
+          if (!calAddedSamples) {
+            showToast('Alle rækker er udfyldt. Tilføj en tom række for at se en eksempelvin.');
+            return;
+          }
+          if (!state.calendarDraft.title.trim()) {
+            state.calendarDraft.title = state.calendarDraft.mode === 'blind' ? 'Aftenens Blindsmagning' : 'Aftenens Vinlogbog';
+          }
+          state.calendarDraft.editedWineList = true;
+          updateCalWineSlotsInPlace();
         }
       } else if (action === 'save-cal-event') {
         await runHostWrite('save-calendar', btn, async function () {
@@ -7745,7 +7803,9 @@
           }
 
           var cleanedWines = [];
-          (cd.wines || []).forEach(function (w) {
+          var saveWineCount = typeof cd.wineCount === 'number' ? cd.wineCount : (cd.wines || []).length;
+          for (var cwi = 0; cwi < saveWineCount; cwi++) {
+            var w = (cd.wines && cd.wines[cwi]) || {};
             var idxNum = cleanedWines.length + 1;
             cleanedWines.push({
               order_index: idxNum,
@@ -7759,7 +7819,7 @@
               brought_by_member_id: w.brought_by_member_id || cd.host_member_id || null,
               food_note: (w.food_note || '').trim() || null
             });
-          });
+          }
 
           var basePayload = {
             club_id: state.club.id,
@@ -8324,6 +8384,8 @@
         render();
       } else if (/^nt-wine-name-/.test(e.target.id || '')) {
         syncDraftFromDom();
+      } else if (/^cal-wine-name-/.test(e.target.id || '')) {
+        syncCalendarDraftFromDom();
       } else if (e.target.id === 'cal-inp-mode' || e.target.id === 'cal-inp-host_member_id') {
         syncCalendarDraftFromDom();
         renderCalendarEventModal(null);
