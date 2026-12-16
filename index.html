@@ -2122,7 +2122,7 @@
       var raw=String(ev.planned_menu||'');
       var tag=raw.match(/(?:^|\n\n)\[Vino Vinum · 1–(5|10|100) point\]$/);
       var live=ev.linked_tasting_id && getTasting(ev.linked_tasting_id);
-      var scale=[live && live.rating_scale,tag && tag[1],ev.rating_scale,(state.club||{}).default_rating_scale,10]
+      var scale=[live && live.rating_scale,ev.rating_scale,tag && tag[1],(state.club||{}).default_rating_scale,10]
         .map(Number).find(function(n){return [5,10,100].includes(n);});
       return {scale:scale,menu:tag?raw.slice(0,tag.index):raw};
     }
@@ -2140,9 +2140,10 @@
       var separate=!existing||Object.prototype.hasOwnProperty.call(existing,'rating_scale');
       var local=false;
       for(var attempt=0;attempt<3;attempt++){
-        var row=Object.assign({},base);
+        var cleanMenu=vvCalendarInfo({planned_menu:base.planned_menu}).menu.trim()||null;
+        var row=Object.assign({},base,{planned_menu:cleanMenu});
         if(separate)row.rating_scale=scale;
-        else row.planned_menu=(base.planned_menu?base.planned_menu+'\n\n':'')+'[Vino Vinum · 1–'+scale+' point]';
+        else row.planned_menu=(cleanMenu?cleanMenu+'\n\n':'')+'[Vino Vinum · 1–'+scale+' point]';
         if(wines && !local)row.planned_wines=wines;
         var q=sb.from('calendar_events');
         if(cd.id){
@@ -2169,10 +2170,10 @@
       if(!vvSignupOpen(ev))return '<span class="small muted">Tilmeldingen er lukket</span>';
       var mine=vvCalendarReplies(ev).find(function(r){return r.member_id===me.id;});
       var current=mine?mine.status:'';
-      var title=mine && mine.automatic?'Du er tilmeldt som vært':current==='yes'?'Du er tilmeldt':current==='maybe'?'Du har svaret måske':current==='no'?'Du har meldt afbud':'Kommer du?';
+      var title=mine && mine.automatic?'Du er tilmeldt som vært':current==='yes'?'Du er tilmeldt':current==='maybe'?'Du har svaret måske':current==='no'?'Du er afmeldt':'Kommer du?';
       return '<div class="vv-signup-row" role="group" aria-label="Tilmelding til '+escapeHtml(ev.title)+'">'+
         '<strong class="small">'+(current==='yes'?icon('check',15)+' ':'')+title+'</strong><div class="row">'+
-        [['yes',current==='yes'?'Tilmeldt':'Tilmeld'],['maybe','Måske'],['no',current==='yes'?'Afmeld':'Kan ikke']].map(function(pair){
+        [['yes',current==='yes'?'Tilmeldt':'Tilmeld'],['maybe','Måske'],['no',current==='no'?'Afmeldt':'Afmeld']].map(function(pair){
           var on=current===pair[0];
           return '<button type="button" class="btn btn-sm '+(on?'active-'+pair[0]:pair[0]==='yes'?'btn-primary':'btn-outline')+
             '" data-action="rsvp-event" data-event="'+escapeHtml(ev.id)+'" data-status="'+pair[0]+'" aria-pressed="'+on+'"'+(on?' disabled':'')+'>'+pair[1]+'</button>';
@@ -2199,7 +2200,7 @@
         if(!ev)return;
         ev.rsvps=(ev.rsvps||[]).filter(function(r){return r.member_id!==me.id;}).concat([entry]);
         render();
-        showToast(status==='yes'?'Du er tilmeldt smagningen.':status==='no'?'Dit afbud er gemt.':'Du har svaret måske.',{type:'success'});
+        showToast(status==='yes'?'Du er tilmeldt smagningen.':status==='no'?'Du er afmeldt smagningen.':'Du har svaret måske.',{type:'success'});
       });
     }
     function vvCalendarReplies(ev){
@@ -4096,7 +4097,7 @@
                 '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;">' + icon('calendar', 12) + ' Næste smagning • ' + escapeHtml(countdownLabel(nextEv.event_date)) + '</span>' +
                 '<span class="badge" style="background:rgba(255,255,255,0.12);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + ' · ' + vvScaleLabel(nextEv) + '</span>' +
               '</div>' +
-              '<span class="small" style="color:#E9D2D7;">' + nCounts.yes.length + ' tilmeldt · ' + nCounts.maybe.length + ' måske</span>' +
+              '<span class="small" style="color:#E9D2D7;">' + nCounts.yes.length + ' tilmeldt · ' + nCounts.maybe.length + ' måske · ' + nCounts.no.length + ' afmeldt</span>' +
             '</div>' +
             '<div>' +
               '<h2 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(nextEv.title) + '</h2>' +
@@ -4199,7 +4200,7 @@
             '</div>' +
             '<div style="text-align:right;">' +
               '<div class="small" style="font-weight:700;color:var(--green);">' + counts.yes.length + ' tilmeldt</div>' +
-              '<div class="small muted">' + counts.maybe.length + ' måske · ' + counts.no.length + ' kan ikke</div>' +
+              '<div class="small muted">' + counts.maybe.length + ' måske · ' + counts.no.length + ' afmeldt</div>' +
             '</div>' +
           '</div>' +
 
@@ -4229,7 +4230,7 @@
               '<div class="row small" style="gap:6px;">' +
                 counts.yes.map(function (n) { return '<span class="badge badge-green">' + escapeHtml(n) + '</span>'; }).join('') +
                 counts.maybe.map(function (n) { return '<span class="badge badge-amber">' + escapeHtml(n) + ' (Måske)</span>'; }).join('') +
-                counts.no.map(function (n) { return '<span class="badge badge-danger">' + escapeHtml(n) + ' (Afbud)</span>'; }).join('') +
+                counts.no.map(function (n) { return '<span class="badge badge-danger">' + escapeHtml(n) + ' (Afmeldt)</span>'; }).join('') +
               '</div>' +
             '</div>'
           : '') +
@@ -4345,7 +4346,7 @@
                   '<span class="badge badge-gold">' + icon('sparkles', 12) + ' Næste smagning • ' + escapeHtml(countdownLabel(nextEv.event_date)) + '</span>' +
                   '<span class="badge" style="background:rgba(255,255,255,0.16);color:#FFFFFF;">' + (nextEv.theme === 'open' ? 'Åben smagning' : 'Blindsmagning') + ' · ' + vvScaleLabel(nextEv) + '</span>' +
                 '</div>' +
-                '<span class="small" style="color:#F3E5B5;font-weight:700;">' + nextCounts.yes.length + ' tilmeldt · ' + nextCounts.maybe.length + ' måske</span>' +
+                '<span class="small" style="color:#F3E5B5;font-weight:700;">' + nextCounts.yes.length + ' tilmeldt · ' + nextCounts.maybe.length + ' måske · ' + nextCounts.no.length + ' afmeldt</span>' +
               '</div>' +
               '<h2 style="font-size:27px;color:#FFFFFF;">' + escapeHtml(nextEv.title) + '</h2>' +
               '<div class="row small" style="color:#EED8DD;gap:16px;">' +
