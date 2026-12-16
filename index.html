@@ -2117,16 +2117,188 @@
       return Boolean(me && me.id === hostMemberId);
     }
 
+    var VV_VOTE_CATEGORIES = [
+      { key: 'region', label: 'Område / Land', shortLabel: 'Område', guessLabel: 'Dit gæt på område / land (valgfrit)', placeholder: 'fx Piemonte, Italien', type: 'text' },
+      { key: 'grape', label: 'Drue', shortLabel: 'Drue', guessLabel: 'Dit gæt på drue (valgfrit)', placeholder: 'fx Nebbiolo', type: 'text' },
+      { key: 'vintage', label: 'Årgang', shortLabel: 'Årgang', guessLabel: 'Dit gæt på årgang (valgfrit)', placeholder: 'fx 2019', type: 'text' },
+      { key: 'producer', label: 'Producent', shortLabel: 'Producent', guessLabel: 'Dit gæt på producent (valgfrit)', placeholder: 'fx Fontanafredda', type: 'text' },
+      { key: 'wine_name', label: 'Vinnavn', shortLabel: 'Vinnavn', guessLabel: 'Dit gæt på vinnavn (valgfrit)', placeholder: 'fx Barolo', type: 'text' },
+      { key: 'price', label: 'Prisgæt (kr.)', shortLabel: 'Prisgæt', guessLabel: 'Dit prisgæt i kr. (valgfrit)', placeholder: 'fx 250', type: 'number' }
+    ];
+    var VV_VOTE_CATEGORY_KEYS = VV_VOTE_CATEGORIES.map(function (c) { return c.key; });
+    var VV_EXTRA_GUESS_KEYS = ['region', 'grape', 'vintage', 'producer', 'wine_name'];
+
+    function normalizeVoteFields(arr) {
+      if (!Array.isArray(arr)) return [];
+      var set = {};
+      arr.forEach(function (k) {
+        var clean = String(k || '').trim();
+        if (VV_VOTE_CATEGORY_KEYS.indexOf(clean) !== -1) set[clean] = true;
+      });
+      return VV_VOTE_CATEGORY_KEYS.filter(function (k) { return !!set[k]; });
+    }
+
+    function cacheVoteFieldsLocal(prefix, id, fields) {
+      if (!id || !Array.isArray(fields)) return;
+      try {
+        localStorage.setItem(prefix + id, JSON.stringify(normalizeVoteFields(fields)));
+      } catch (e) {}
+    }
+
+    function getCachedVoteFieldsLocal(prefix, id) {
+      if (!id) return null;
+      try {
+        var raw = localStorage.getItem(prefix + id);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return normalizeVoteFields(parsed);
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function parseMenuMeta(rawText) {
+      var raw = String(rawText || '');
+      var match = raw.match(/(?:^|\n\n)\[Vino Vinum · ([^\]]+)\]$/);
+      if (!match) {
+        return { menu: raw, scale: null, voteFields: null };
+      }
+      var cleanMenu = raw.slice(0, match.index);
+      var inner = match[1];
+      var scaleMatch = inner.match(/1–(5|10|100) point/);
+      var scale = scaleMatch ? Number(scaleMatch[1]) : null;
+      var stemMatch = inner.match(/(?:^| · )Stem:\s*([^·]*)/);
+      var voteFields = null;
+      if (stemMatch) {
+        var token = stemMatch[1].trim();
+        voteFields = (!token || token === 'ingen') ? [] : normalizeVoteFields(token.split(','));
+      }
+      return { menu: cleanMenu, scale: scale, voteFields: voteFields };
+    }
+
+    function buildMenuWithMeta(cleanMenuText, opts) {
+      var o = opts || {};
+      var clean = parseMenuMeta(cleanMenuText).menu.trim();
+      var parts = [];
+      if (o.includeScale && [5, 10, 100].indexOf(Number(o.scale)) !== -1) {
+        parts.push('1–' + Number(o.scale) + ' point');
+      }
+      if (Array.isArray(o.voteFields)) {
+        var norm = normalizeVoteFields(o.voteFields);
+        parts.push('Stem: ' + (norm.length ? norm.join(',') : 'ingen'));
+      }
+      if (!parts.length) return clean || null;
+      var tag = '[Vino Vinum · ' + parts.join(' · ') + ']';
+      return clean ? (clean + '\n\n' + tag) : tag;
+    }
+
+    function buildVoteCategoriesPickerHtml(selectedKeys, inputName, disabled) {
+      var selSet = {};
+      normalizeVoteFields(selectedKeys).forEach(function (k) { selSet[k] = true; });
+      return '' +
+        '<div class="field">' +
+          '<label>Hvad kan der stemmes / gættes på denne aften?</label>' +
+          '<div class="card-soft participant-grid">' +
+            VV_VOTE_CATEGORIES.map(function (cat) {
+              var checked = Boolean(selSet[cat.key]);
+              return '' +
+                '<label class="participant-chip ' + (checked ? 'selected' : '') + '"' + (disabled ? ' style="opacity:0.65;cursor:not-allowed;"' : '') + '>' +
+                  '<input type="checkbox" name="' + inputName + '" value="' + cat.key + '" data-vote-field-chip="1"' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + ' />' +
+                  '<span>' + escapeHtml(cat.label) + '</span>' +
+                '</label>';
+            }).join('') +
+          '</div>' +
+          '<p class="small muted" style="font-size:11.5px;">' +
+            (disabled
+              ? 'Smagningen er startet. Redigér valgene direkte under fanen Smagninger.'
+              : 'Karakter og smagsnote er altid med. De valgte felter vises for både medlemmer og gæster via kode.') +
+          '</p>' +
+        '</div>';
+    }
+
+    function vvTastingInfo(t) {
+      t = t || {};
+      var meta = parseMenuMeta(t.menu);
+      var voteFields = Array.isArray(t.vote_fields)
+        ? normalizeVoteFields(t.vote_fields)
+        : (meta.voteFields !== null
+            ? meta.voteFields
+            : (getCachedVoteFieldsLocal('vv_tasting_vote_fields_', t.id) || (t.mode === 'blind' ? ['price'] : [])));
+      return { menu: meta.menu, voteFields: voteFields };
+    }
+
+    function vvParseRatingNote(rawNote) {
+      var raw = String(rawNote || '');
+      var match = raw.match(/(?:^|\n\n)\[Gæt:\s*([^\]]+)\]$/);
+      var guesses = { region: '', grape: '', vintage: '', producer: '', wine_name: '' };
+      if (!match) {
+        return { note: raw, guesses: guesses };
+      }
+      var cleanNote = raw.slice(0, match.index);
+      var labelToKey = {
+        'område': 'region',
+        'område / land': 'region',
+        'drue': 'grape',
+        'årgang': 'vintage',
+        'producent': 'producer',
+        'vinnavn': 'wine_name'
+      };
+      match[1].split(' | ').forEach(function (part) {
+        var idx = part.indexOf(':');
+        if (idx === -1) return;
+        var lbl = part.slice(0, idx).trim().toLowerCase();
+        var val = part.slice(idx + 1).trim();
+        var key = labelToKey[lbl];
+        if (key && val) guesses[key] = val;
+      });
+      return { note: cleanNote, guesses: guesses };
+    }
+
+    function vvFormatRatingNote(cleanNote, guesses) {
+      var noteStr = String(cleanNote || '').trim();
+      var g = guesses || {};
+      var parts = [];
+      VV_VOTE_CATEGORIES.forEach(function (cat) {
+        if (cat.key === 'price') return;
+        var val = String(g[cat.key] || '').replace(/[\]\|]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (val) parts.push(cat.shortLabel + ': ' + val);
+      });
+      if (!parts.length) return noteStr || null;
+      var suffix = '[Gæt: ' + parts.join(' | ') + ']';
+      return noteStr ? (noteStr + '\n\n' + suffix) : suffix;
+    }
+
+    function vvRenderGuessSummaryHtml(rawNote, guessedPrice) {
+      var parsed = vvParseRatingNote(rawNote);
+      var items = [];
+      VV_VOTE_CATEGORIES.forEach(function (cat) {
+        if (cat.key === 'price') return;
+        var val = parsed.guesses[cat.key];
+        if (val) items.push(cat.shortLabel + ': ' + val);
+      });
+      if (Number(guessedPrice) > 0) {
+        items.push('Prisgæt: ' + fmtPrice(guessedPrice));
+      }
+      return {
+        note: parsed.note,
+        items: items
+      };
+    }
+
     // Older calendar tables have no separate rating_scale field. Keep the
     // choice shared across devices and strip the suffix before showing food.
     function vvCalendarInfo(ev) {
       ev=ev||{};
-      var raw=String(ev.planned_menu||'');
-      var tag=raw.match(/(?:^|\n\n)\[Vino Vinum · 1–(5|10|100) point\]$/);
+      var meta=parseMenuMeta(ev.planned_menu);
       var live=ev.linked_tasting_id && getTasting(ev.linked_tasting_id);
-      var scale=[live && live.rating_scale,ev.rating_scale,tag && tag[1],(state.club||{}).default_rating_scale,10]
+      var scale=[live && live.rating_scale,ev.rating_scale,meta.scale,(state.club||{}).default_rating_scale,10]
         .map(Number).find(function(n){return [5,10,100].includes(n);});
-      return {scale:scale,menu:tag?raw.slice(0,tag.index):raw};
+      var voteFields=Array.isArray(ev.vote_fields)
+        ? normalizeVoteFields(ev.vote_fields)
+        : (meta.voteFields !== null
+            ? meta.voteFields
+            : (getCachedVoteFieldsLocal('vv_cal_vote_fields_', ev.id) || (ev.theme === 'open' ? [] : ['price'])));
+      return {scale:scale,menu:meta.menu,voteFields:voteFields};
     }
     function vvScaleLabel(ev){return '1–'+vvCalendarInfo(ev).scale+' point';}
     function vvCalScaleSelect(d){
@@ -2138,14 +2310,16 @@
     }
     async function vvWriteCalendar(cd,base,wines){
       var scale=vvCalendarInfo(cd).scale;
+      var voteFields=normalizeVoteFields(Array.isArray(cd.vote_fields)?cd.vote_fields:vvCalendarInfo(cd).voteFields);
       var existing=state.calendarEvents.find(function(ev){return ev.id===cd.id;})||state.calendarEvents[0];
       var separate=!existing||Object.prototype.hasOwnProperty.call(existing,'rating_scale');
       var local=false;
       for(var attempt=0;attempt<3;attempt++){
-        var cleanMenu=vvCalendarInfo({planned_menu:base.planned_menu}).menu.trim()||null;
-        var row=Object.assign({},base,{planned_menu:cleanMenu});
+        var cleanMenu=parseMenuMeta(base.planned_menu).menu.trim()||null;
+        var row=Object.assign({},base,{
+          planned_menu:buildMenuWithMeta(cleanMenu,{includeScale:!separate,scale:scale,voteFields:voteFields})
+        });
         if(separate)row.rating_scale=scale;
-        else row.planned_menu=(cleanMenu?cleanMenu+'\n\n':'')+'[Vino Vinum · 1–'+scale+' point]';
         if(wines && !local)row.planned_wines=wines;
         var q=sb.from('calendar_events');
         if(cd.id){
@@ -2155,6 +2329,9 @@
         var res=await q.select('id').single();
         if(separate && hostColumnMissing(res.error,'rating_scale')){separate=false;continue;}
         if(wines && !local && hostColumnMissing(res.error,'planned_wines')){local=true;continue;}
+        if(!res.error && res.data && res.data.id){
+          cacheVoteFieldsLocal('vv_cal_vote_fields_',res.data.id,voteFields);
+        }
         return {result:res,local:local};
       }
       throw new Error('Kalenderen kunne ikke gemmes.');
@@ -2657,9 +2834,21 @@
       if(bar)bar.innerHTML='<span>'+escapeHtml(message)+'</span><button type="button" class="btn btn-secondary btn-sm" data-action="'+action+'">Opdater</button>';
     }
     function vvClearStatus(){var bar=document.getElementById('vv-status'); if(bar)bar.innerHTML='';}
+    function vvGuestSignupNudgeHtml() {
+      if (state.authUser) return '';
+      return '<div class="card row-between" style="border-color:var(--primary-border);background:var(--primary-soft);">' +
+        '<div class="stack-sm" style="gap:3px;">' +
+          '<strong style="color:var(--primary);font-size:15px;">Vil du gemme dine smagninger og oprette din egen vinklub?</strong>' +
+          '<span class="small muted">Opret en konto for at se din smagsprofil, favoritdruer og afholde dine egne smagninger.</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary" data-action="vv-signup">Opret konto</button>' +
+      '</div>';
+    }
     function vvClosedGuest() {
       return '<section class="vv-closed"><div class="card stack"><h2>Afstemningen er lukket</h2><p>Følg afsløringen hos værten. Du kan se dine bedømmelser og flaskernes navne, når du er klar.</p>'+
-        '<button type="button" class="btn btn-primary" data-action="vv-see-closed">Se mine bedømmelser</button><button type="button" class="btn btn-outline" data-action="exit-guest-mode">Tilbage</button></div></section>';
+        '<button type="button" class="btn btn-primary" data-action="vv-see-closed">Se mine bedømmelser</button>'+
+        (!state.authUser ? '<button type="button" class="btn btn-outline" data-action="vv-signup">Opret konto</button>' : '')+
+        '<button type="button" class="btn btn-secondary" data-action="exit-guest-mode">Tilbage</button></div></section>';
     }
     async function vvCheckLive(force) {
       if(!sb || vvPoll || vvFinishing || vvSaving() || document.hidden || document.body.classList.contains('vv-dialog-open')) return;
@@ -3375,7 +3564,7 @@
       openModalHtml('<div class="modal-header"><h3>Eksempel på en smagsprofil</h3><button class="close-btn" type="button" data-action="close-modal" aria-label="Luk">✕</button></div>' +
         '<div class="modal-body vv-profile-modal">' + renderTasteDemoProfile(ds) + '</div>' +
         '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Tilbage</button>' +
-        '<button type="button" class="btn btn-primary" data-action="vv-signup">Opret en gratis konto</button></div>','wide');
+        '<button type="button" class="btn btn-primary" data-action="vv-signup">Opret konto</button></div>','wide');
     }
     function renderAuthScreen() {
       var inv = state.invitePreview;
@@ -3463,7 +3652,7 @@
                 '<form data-form="signup-password" class="stack-sm">' +
                   '<div class="field">' +
                     '<label for="signup-name">Dit navn</label>' +
-                    '<input type="text" class="input" id="signup-name" name="fullName" placeholder="F.eks. Anders" autocomplete="name" required />' +
+                    '<input type="text" class="input" id="signup-name" name="fullName" placeholder="fx Anders" autocomplete="name" required />' +
                   '</div>' +
                   '<div class="field">' +
                     '<label for="signup-email">Din e-mail</label>' +
@@ -3536,7 +3725,7 @@
             '<form data-form="join-club-new" class="stack-sm">' +
               '<div class="field">' +
                 '<label>Dit navn i klubben *</label>' +
-                '<input type="text" class="input" name="display_name" value="' + escapeHtml(defaultName) + '" placeholder="F.eks. Mikkel" required />' +
+                '<input type="text" class="input" name="display_name" value="' + escapeHtml(defaultName) + '" placeholder="fx Mikkel" required />' +
               '</div>' +
               '<div class="row-between">' +
                 '<button type="button" class="btn btn-secondary" data-action="cancel-invite">Annuller</button>' +
@@ -3649,15 +3838,29 @@
       var score = draft ? draft.score : saved ? Number(saved.score) : null;
       if (!(score >= 1 && score <= scale)) score = null;
       var display = voteScoreLabel(score,scale);
-      var note = draft ? draft.note : saved && saved.note || '';
+      var parsedSaved = vvParseRatingNote(saved && saved.note);
+      var note = draft ? draft.note : parsedSaved.note;
       var price = draft ? draft.price : saved && saved.guessed_price != null ? saved.guessed_price : '';
+      var draftGuesses = (draft && draft.guesses) || {};
       var blind = t.mode === 'blind';
-      var guess = blind && (guest || !getCurrentMember() || t.host_member_id !== getCurrentMember().id);
       var title = blind || !w.name ? 'Vin #' + w.order_index : w.name;
       var uid = 'vv-vote-' + esc(w.id);
+      var hideBlindHostGuesses = blind && !guest && getCurrentMember() && t.host_member_id === getCurrentMember().id;
+      var activeFields = hideBlindHostGuesses ? [] : vvTastingInfo(t).voteFields;
+      var guessFieldsHtml = activeFields.map(function (fieldKey) {
+        var cat = VV_VOTE_CATEGORIES.find(function (c) { return c.key === fieldKey; });
+        if (!cat) return '';
+        if (cat.key === 'price') {
+          return '<div class="field"><label for="' + uid + '-price">' + escapeHtml(cat.guessLabel) + '</label>' +
+            '<input class="input" type="number" step="0.01" min="0" inputmode="decimal" id="' + uid + '-price" name="guessedPrice" data-vv-field value="' + esc(price) + '" placeholder="' + escapeHtml(cat.placeholder) + '" /></div>';
+        }
+        var gVal = Object.prototype.hasOwnProperty.call(draftGuesses, cat.key) ? draftGuesses[cat.key] : (parsedSaved.guesses[cat.key] || '');
+        return '<div class="field"><label for="' + uid + '-guess-' + cat.key + '">' + escapeHtml(cat.guessLabel) + '</label>' +
+          '<input class="input" type="text" id="' + uid + '-guess-' + cat.key + '" name="guess_' + cat.key + '" data-vv-field value="' + esc(gVal) + '" placeholder="' + escapeHtml(cat.placeholder) + '" /></div>';
+      }).join('');
       var statusHtml = '<span data-vv-status role="status" class="badge badge-' + status[0] + '">' + status[1] + '</span>';
       var noteHtml = '<div class="field"><label for="' + uid + '-note">Smagsnote (valgfri)</label>' +
-        '<input type="text" name="note" class="input" id="' + uid + '-note" data-vv-field value="' + esc(note) + '" placeholder="F.eks. kirsebær og god syre" /></div>';
+        '<input type="text" name="note" class="input" id="' + uid + '-note" data-vv-field value="' + esc(note) + '" placeholder="fx kirsebær og god syre" /></div>';
       var saveHtml = '<button type="submit" class="btn btn-primary vv-save"' + (pending ? ' disabled' : '') + '>' +
         (pending ? 'Gemmer…' : voteSubmitLabel(saved,single,last)) + '</button>';
       return '<form id="'+ uid +'" aria-label="Bedøm ' + esc(title) + '" class="vv-vote stack-sm ' +
@@ -3683,8 +3886,7 @@
             '<button type="button" class="btn btn-outline" data-action="vv-grade" data-delta="1" aria-label="Hæv karakteren">+</button>' +
           '</div>' +
         '</div>' +
-        (guess ? '<div class="field"><label for="' + uid + '-price">Dit prisgæt i kr. (valgfrit)</label>' +
-          '<input class="input" type="number" step="0.01" min="0" inputmode="decimal" id="' + uid + '-price" name="guessedPrice" data-vv-field value="' + esc(price) + '" placeholder="F.eks. 250" /></div>' : '') +
+        (guessFieldsHtml ? (compact ? '<div class="grid-2" style="gap:10px;">' + guessFieldsHtml + '</div>' : guessFieldsHtml) : '') +
         '<div data-vv-alert class="inline-error" role="alert"' + (error ? '' : ' hidden') + '>' + esc(error) + '</div>' +
         (compact ? '<div class="vv-note-row">' + noteHtml + saveHtml + '</div>' : noteHtml + saveHtml) + '</form>';
     }
@@ -3729,17 +3931,19 @@
         '<span class="badge badge-gray">' + done + ' af ' + wines.length + ' bedømt</span></div>' +
         (wines.length ? '<ol>' + rows.map(function(row){
           var w = row.wine, my = w.my_rating;
+          var mySummary = my ? vvRenderGuessSummaryHtml(my.note, my.guessed_price) : null;
           return '<li class="stack-sm"><div class="row-between"><strong>' + esc(w.name || 'Vin #' + w.order_index) + '</strong>' +
             (shared ? '<span class="badge badge-gold">Gennemsnit ' + fmtScore(row.avg,scale) + ' / ' + scale + '</span>' : '') +
             '</div><div class="small muted">' +
             esc([w.name ? 'Vin #' + w.order_index : '',w.producer,w.vintage].filter(Boolean).join(' · ')) +
             '</div><div class="row">' +
             (my ? '<span class="badge badge-green">Din karakter ' + fmtScore(my.score, scale) + ' / ' + scale + '</span>' +
-              (Number(my.guessed_price)>0 ? '<span class="small">Dit prisgæt ' + fmtPrice(my.guessed_price) + '</span>' : '') +
-              (my.note ? '<div class="small muted">' + esc(my.note) + '</div>' : '')
+              mySummary.items.map(function (it) { return '<span class="badge badge-gray">' + esc(it) + '</span>'; }).join('') +
+              (mySummary.note ? '<div class="small muted">' + esc(mySummary.note) + '</div>' : '')
               : '<span class="badge badge-gray">Ikke bedømt</span>') + '</div></li>';
         }).join('') + '</ol>' : '<p class="muted small">Ingen vine i denne smagning.</p>') +
-        '<button type="button" class="btn btn-outline" data-action="exit-guest-mode">Luk smagningen</button></section>';
+        '<button type="button" class="btn btn-outline" data-action="exit-guest-mode">Luk smagningen</button></section>' +
+        vvGuestSignupNudgeHtml();
     }
     function voteContext(el) {
       var guest = el.dataset.guest === '1' || el.dataset.form === 'guest-rate-wine';
@@ -3787,12 +3991,21 @@
         slider.setAttribute('aria-valuetext', label);
         slider.style.setProperty('--vv-pos',voteBarPosition(Number(slider.value),scale));
       }
+      var guesses = {};
+      VV_EXTRA_GUESS_KEYS.forEach(function (gk) {
+        var inp = e['guess_' + gk];
+        if (inp) guesses[gk] = inp.value;
+      });
       var d = {scale:scale,score:slider.dataset.picked === '1' ? Number(slider.value) : null,
-        price:e.guessedPrice ? e.guessedPrice.value : '',note:e.note.value};
+        price:e.guessedPrice ? e.guessedPrice.value : '',note:e.note.value,guesses:guesses};
       var existing = myWineVote(ctx.wine,ctx.guest);
-      var unchanged = existing ? Number(existing.score) === d.score && (existing.note || '') === d.note &&
+      var existingParsed = vvParseRatingNote(existing && existing.note);
+      var guessesUnchanged = VV_EXTRA_GUESS_KEYS.every(function (gk) {
+        return String(existingParsed.guesses[gk] || '') === String(guesses[gk] || '');
+      });
+      var unchanged = existing ? Number(existing.score) === d.score && existingParsed.note === d.note && guessesUnchanged &&
           (!e.guessedPrice || Number(existing.guessed_price || 0) === Number(d.price || 0)) :
-        d.score === null && !d.price && !d.note;
+        d.score === null && !d.price && !d.note && guessesUnchanged;
       var hadDraft = voteDrafts.has(ctx.key);
       keepVoteDraft(ctx.key,unchanged && !votePending.has(ctx.key) ? null : d);
       voteErrors.delete(ctx.key);
@@ -3856,14 +4069,20 @@
         updateVoteCard(form,ctx);
         return;
       }
-      var draft = {scale:scale, score:score, price:String(price), note:note};
+      var guesses = {};
+      VV_EXTRA_GUESS_KEYS.forEach(function (gk) {
+        var val = fd.get('guess_' + gk);
+        if (val !== null) guesses[gk] = String(val);
+      });
+      var draft = {scale:scale, score:score, price:String(price), note:note, guesses:guesses};
       keepVoteDraft(key,draft);
       voteErrors.delete(key);
       votePending.add(key);
       updateVoteCard(form,ctx);
       var moves = voteView(t,guest).moves;
       var actor = guest ? state.guestSessionId : getCurrentMember().id;
-      var vote = {tasting_wine_id:ctx.wine.id,score:score,guessed_price:price ? Number(price) : null,note:note.trim() || null};
+      var packedNote = vvFormatRatingNote(note, guesses);
+      var vote = {tasting_wine_id:ctx.wine.id,score:score,guessed_price:price ? Number(price) : null,note:packedNote};
       var failed = false;
       try {
         var result;
@@ -3944,6 +4163,7 @@
       var isBlind = t.mode === 'blind';
       var isActive = t.status === 'active';
       var wines = t.wines || [];
+      var tMenu = vvTastingInfo(t).menu;
 
       return '' +
         '<div class="container stack" style="max-width:860px;">' +
@@ -3958,7 +4178,7 @@
             '</div>' +
             '<h1 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(t.title) + '</h1>' +
             '<div class="small" style="color:#E9D2D7;">' + escapeHtml(formatDateDa(t.tasting_date)) + ' • Skala 1–' + scale + ' • ' + wines.length + ' vine</div>' +
-            (t.menu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(t.menu) + '</span></div>' : '') +
+            (tMenu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(tMenu) + '</span></div>' : '') +
           '</div>' +
 
           (!isActive ? renderClosedGuestVotes(t) : !state.guestName ? '' +
@@ -3966,10 +4186,11 @@
               '<h2 style="font-size:20px;color:var(--primary);">Hvad hedder du?</h2>' +
               '<p class="small muted">Indtast dit navn for at stemme på aftenens vine (ingen konto eller adgangskode påkrævet).</p>' +
               '<form data-form="set-guest-name" class="row">' +
-                '<input type="text" class="input" name="guestName" aria-label="Dit navn" autocomplete="given-name" placeholder="F.eks. Thomas" style="flex:1;" required />' +
+                '<input type="text" class="input" name="guestName" aria-label="Dit navn" autocomplete="given-name" placeholder="fx Thomas" style="flex:1;" required />' +
                 '<button type="submit" class="btn btn-primary">Klar til at smage →</button>' +
               '</form>' +
-            '</div>'
+            '</div>' +
+            vvGuestSignupNudgeHtml()
           : '' +
             '<div class="card row-between" style="padding:13px 18px;">' +
               '<div class="small">Du deltager som gæst: <strong style="color:var(--primary);">' + escapeHtml(state.guestName) + '</strong></div>' +
@@ -3983,7 +4204,8 @@
               '<div class="card" style="text-align:center;padding:36px;">' +
                 '<p class="muted">Værten har ikke tilføjet vine endnu. Tryk på <strong>Opdater</strong> når første glas skænkes.</p>' +
               '</div>'
-            : renderVoteGallery(t,true))) +
+            : renderVoteGallery(t,true)) +
+            vvGuestSignupNudgeHtml()) +
         '</div>';
     }
 
@@ -4025,11 +4247,11 @@
             '<form data-form="create-club" class="grid-2">' +
               '<div class="field">' +
                 '<label>Klubnavn *</label>' +
-                '<input type="text" class="input" name="name" placeholder="F.eks. DP klubben" required />' +
+                '<input type="text" class="input" name="name" placeholder="fx DP klubben" required />' +
               '</div>' +
               '<div class="field">' +
                 '<label>Dit navn i klubben *</label>' +
-                '<input type="text" class="input" name="ownerName" value="' + escapeHtml((state.authUser && state.authUser.user_metadata && state.authUser.user_metadata.full_name) || '') + '" placeholder="F.eks. Anders" required />' +
+                '<input type="text" class="input" name="ownerName" value="' + escapeHtml((state.authUser && state.authUser.user_metadata && state.authUser.user_metadata.full_name) || '') + '" placeholder="fx Anders" required />' +
               '</div>' +
               '<div class="field">' +
                 '<label>Standard karakterskala</label>' +
@@ -4041,7 +4263,7 @@
               '</div>' +
               '<div class="field">' +
                 '<label>Motto / beskrivelse (valgfri)</label>' +
-                '<input type="text" class="input" name="motto" placeholder="F.eks. Gode flasker, godt selskab og ærlige karakterer" />' +
+                '<input type="text" class="input" name="motto" placeholder="fx Gode flasker, godt selskab og ærlige karakterer" />' +
               '</div>' +
               '<div style="grid-column:1 / -1;display:flex;justify-content:flex-end;">' +
                 '<button type="submit" class="btn btn-primary">' + icon('plus', 15) + ' Opret vinklub</button>' +
@@ -4700,7 +4922,7 @@
                           '<span class="small muted">' + escapeHtml(t.tasting_date) + ' • ' + (t.wines || []).length + ' vine</span>' +
                         '</div>' +
                         '<strong style="font-size:16.5px;color:var(--text);">' + escapeHtml(t.title) + '</strong>' +
-                        '<div class="small muted">Vært: <strong>' + escapeHtml(host.display_name) + '</strong>' + (t.menu ? ' • Menu: ' + escapeHtml(t.menu) : '') + '</div>' +
+                        '<div class="small muted">Vært: <strong>' + escapeHtml(host.display_name) + '</strong>' + (vvTastingInfo(t).menu ? ' • Menu: ' + escapeHtml(vvTastingInfo(t).menu) : '') + '</div>' +
                       '</div>' +
                       '<div class="row">' +
                         '<span class="score-pill">' +
@@ -4890,7 +5112,7 @@
                 icon('utensils', 18) +
                 '<div>' +
                   '<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Aftenens menu / mad</div>' +
-                  '<div style="font-size:14px;margin-top:2px;">' + escapeHtml(t.menu || 'Ingen menu angivet endnu') + '</div>' +
+                  '<div style="font-size:14px;margin-top:2px;">' + escapeHtml(vvTastingInfo(t).menu || 'Ingen menu angivet endnu') + '</div>' +
                 '</div>' +
               '</div>' +
               '<button type="button" class="btn btn-sm btn-outline" data-action="open-edit-menu" data-tasting="' + t.id + '">' + icon('edit', 13) + ' Rediger menu</button>' +
@@ -5001,7 +5223,7 @@
                 icon('utensils', 18) +
                 '<div>' +
                   '<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Aftenens menu / mad</div>' +
-                  '<div style="font-size:14px;margin-top:2px;">' + escapeHtml(bt.menu || 'Ingen menu angivet') + '</div>' +
+                  '<div style="font-size:14px;margin-top:2px;">' + escapeHtml(vvTastingInfo(bt).menu || 'Ingen menu angivet') + '</div>' +
                 '</div>' +
               '</div>' +
               (userIsHost || isAdmin() ? '<button type="button" class="btn btn-sm btn-outline" data-action="open-edit-menu" data-tasting="' + bt.id + '">' + icon('edit', 13) + ' Rediger menu</button>' : '') +
@@ -5125,7 +5347,7 @@
             '<h1 style="font-size:38px;color:#FFFFFF;">' + escapeHtml(bt.title) + '</h1>' +
             '<p style="color:#D6CCD0;">' + res.participantCount + (res.participantCount===1?' deltager':' deltagere') + ' · ' + total + (total===1?' bedømt vin':' bedømte vine') + '</p>' +
             ((bt.wines||[]).length>total ? '<p class="small" style="color:#F3E5B5;">Uden for ranglisten, fordi der mangler stemmer: ' + bt.wines.filter(function(w){return !vvValidVotes(bt,w).length;}).map(function(w){return 'vin ' + Number(w.order_index);}).join(', ') + '.</p>' : '') +
-            (bt.menu ? '<div class="reveal-food">' + icon('utensils', 16) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(bt.menu) + '</span></div>' : '') +
+            (vvTastingInfo(bt).menu ? '<div class="reveal-food">' + icon('utensils', 16) + ' <span><strong>Aftenens menu:</strong> ' + escapeHtml(vvTastingInfo(bt).menu) + '</span></div>' : '') +
             '<div class="row" style="margin-top:10px;justify-content:center;">' +
               '<button type="button" class="btn btn-gold" data-action="reveal-next">Afslør ' + (res.ranked[total - 1].isTied ? 'delt ' + res.ranked[total - 1].rank + '. plads' : res.ranked[total - 1].rank + '. pladsen') + ' →</button>' +
               '<button type="button" class="btn btn-dark-ghost" data-action="reveal-all">Vis alle</button>' +
@@ -5457,6 +5679,14 @@
         var el = document.getElementById('cal-inp-' + f);
         if (el) d[f] = el.value;
       });
+      var vfChecks = document.querySelectorAll('input[name="cal-vote-field"]:not(:disabled)');
+      if (vfChecks.length) {
+        var vfs = [];
+        for (var vfi = 0; vfi < vfChecks.length; vfi++) {
+          if (vfChecks[vfi].checked) vfs.push(vfChecks[vfi].value);
+        }
+        d.vote_fields = normalizeVoteFields(vfs);
+      }
       var hEl = document.getElementById('cal-inp-start_hour');
       var mEl = document.getElementById('cal-inp-start_minute');
       if (hEl && mEl) {
@@ -5652,7 +5882,7 @@
           (errorMsg ? '<div class="inline-error">' + escapeHtml(errorMsg) + '</div>' : '') +
           '<div class="field">' +
             '<label>Tema / Titel *</label>' +
-            '<input type="text" class="input" id="cal-inp-title" value="' + escapeHtml(d.title) + '" placeholder="F.eks. Champagne, Crémant &amp; Nytårsbobler" />' +
+            '<input type="text" class="input" id="cal-inp-title" value="' + escapeHtml(d.title) + '" placeholder="fx Champagne, Crémant &amp; Nytårsbobler" />' +
           '</div>' +
           '<div class="grid-3">' +
             '<div class="field">' +
@@ -5686,13 +5916,14 @@
             '</div>' +
             '<div class="field">' +
               '<label>Sted / Adresse</label>' +
-              '<input type="text" class="input" id="cal-inp-location" value="' + escapeHtml(d.location) + '" placeholder="F.eks. Hos Anders, Espergærde" />' +
+              '<input type="text" class="input" id="cal-inp-location" value="' + escapeHtml(d.location) + '" placeholder="fx Hos Anders, Espergærde" />' +
             '</div>' +
           '</div>' +
           vvCalScaleSelect(d) +
+          buildVoteCategoriesPickerHtml(Array.isArray(d.vote_fields) ? d.vote_fields : vvCalendarInfo(d).voteFields, 'cal-vote-field', isAlreadyStarted) +
           '<div class="field">' +
             '<label>Planlagt menu / mad</label>' +
-            '<input type="text" class="input" id="cal-inp-planned_menu" value="' + escapeHtml(d.planned_menu) + '" placeholder="F.eks. Langtidsbraiseret lammeskank og polenta" />' +
+            '<input type="text" class="input" id="cal-inp-planned_menu" value="' + escapeHtml(d.planned_menu) + '" placeholder="fx Langtidsbraiseret lammeskank og polenta" />' +
           '</div>' +
           winesSectionHtml +
         '</div>' +
@@ -5810,22 +6041,22 @@
 
       var guideAoa = [
         ['Kolonne', 'Påkrævet?', 'Beskrivelse & eksempel'],
-        ['Dato', 'Ja', 'Dato for smagningen, f.eks. 2025-11-14 eller 14-11-2025. Vine med samme Dato + Smagning samles i én smagning.'],
-        ['Smagning', 'Ja', 'Titel eller tema på smagningen, f.eks. "Barolo & Piemonte Aften".'],
+        ['Dato', 'Ja', 'Dato for smagningen, fx 2025-11-14 eller 14-11-2025. Vine med samme Dato + Smagning samles i én smagning.'],
+        ['Smagning', 'Ja', 'Titel eller tema på smagningen, fx "Barolo & Piemonte Aften".'],
         ['Tilstand', 'Valgfri', '"Blind" eller "Åben" (standard er Blind).'],
         ['Skala', 'Valgfri', 'Karakterskala: 10, 100 eller 5 (standard er klubbens skala).'],
         ['Vært', 'Valgfri', 'Navnet på aftenens vært (matches med klubbens medlemmer eller oprettes som profil).'],
         ['Menu', 'Valgfri', 'Aftenens overordnede menu / retter.'],
-        ['Vinnavn', 'Ja', 'Navnet på vinen, f.eks. "Barolo Serralunga d’Alba".'],
-        ['Producent', 'Valgfri', 'Vinhus / producent, f.eks. "Fontanafredda".'],
-        ['Årgang', 'Valgfri', 'Årgang som tal eller tekst, f.eks. 2019 (eller NV).'],
-        ['Region', 'Valgfri', 'Land eller vinområde, f.eks. "Piemonte, Italien".'],
-        ['Drue', 'Valgfri', 'Druesort(er), f.eks. "Nebbiolo".'],
+        ['Vinnavn', 'Ja', 'Navnet på vinen, fx "Barolo Serralunga d’Alba".'],
+        ['Producent', 'Valgfri', 'Vinhus / producent, fx "Fontanafredda".'],
+        ['Årgang', 'Valgfri', 'Årgang som tal eller tekst, fx 2019 (eller NV).'],
+        ['Region', 'Valgfri', 'Land eller vinområde, fx "Piemonte, Italien".'],
+        ['Drue', 'Valgfri', 'Druesort(er), fx "Nebbiolo".'],
         ['Type', 'Valgfri', 'Rød, Hvid, Rosé, Bobler eller Dessert (standard er Rød).'],
-        ['Pris', 'Valgfri', 'Flaskepris i kroner (tal), f.eks. 279.'],
+        ['Pris', 'Valgfri', 'Flaskepris i kroner (tal), fx 279.'],
         ['Medbragt_af', 'Valgfri', 'Navnet på medlemmet der medbragte flasken.'],
         ['Madnote', 'Valgfri', 'Hvad der blev spist til den specifikke vin.'],
-        ['[Medlemsnavn]', 'Valgfri', 'Alle ekstra kolonner (f.eks. ' + tpl.memberCols.join(', ') + ') tolkes som medlemmernes karakterer. Tilføj blot flere kolonner med navne!']
+        ['[Medlemsnavn]', 'Valgfri', 'Alle ekstra kolonner (fx ' + tpl.memberCols.join(', ') + ') tolkes som medlemmernes karakterer. Tilføj blot flere kolonner med navne!']
       ];
       var wsGuide = window.XLSX.utils.aoa_to_sheet(guideAoa);
       wsGuide['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 78 }];
@@ -6084,7 +6315,7 @@
             }
             var isoDate = normalizeImportDate(rawDate, date1904);
             if (!isoDate) {
-              errors.push('Række ' + rowNum + ' (' + wineName + '): Ugyldig dato "' + rawDate + '". Brug f.eks. 2025-11-14.');
+              errors.push('Række ' + rowNum + ' (' + wineName + '): Ugyldig dato "' + rawDate + '". Brug fx 2025-11-14.');
               return;
             }
 
@@ -6561,6 +6792,14 @@
         }
         d.participantIds = pIds;
       }
+      var ntVfChecks = document.querySelectorAll('input[name="nt-vote-field"]');
+      if (ntVfChecks.length) {
+        var ntVfs = [];
+        for (var nvfi = 0; nvfi < ntVfChecks.length; nvfi++) {
+          if (ntVfChecks[nvfi].checked) ntVfs.push(ntVfChecks[nvfi].value);
+        }
+        d.voteFields = normalizeVoteFields(ntVfs);
+      }
 
       for (var i = 0; i < d.wineCount; i++) {
         var old = d.wines[i] || {};
@@ -6667,7 +6906,7 @@
           '<div class="grid-2">' +
             '<div class="field">' +
               '<label>Titel / Tema *</label>' +
-              '<input type="text" class="input" id="nt-title" value="' + escapeHtml(d.title) + '" placeholder="F.eks. Barolo &amp; Piemonte Aften" />' +
+              '<input type="text" class="input" id="nt-title" value="' + escapeHtml(d.title) + '" placeholder="fx Barolo &amp; Piemonte Aften" />' +
             '</div>' +
             '<div class="field">' +
               '<label>Dato</label>' +
@@ -6701,9 +6940,10 @@
             '</div>' +
           '</div>' +
           buildParticipantPickerHtml(d.participantIds, 'nt-participant', 'nt-participant-badge', 'nt-participants-all', 'nt-participants-none') +
+          buildVoteCategoriesPickerHtml(d.voteFields, 'nt-vote-field', false) +
           '<div class="field">' +
             '<label>Aftenens menu / mad (valgfri)</label>' +
-            '<textarea class="textarea" id="nt-menu" placeholder="F.eks. Braiserede svinekæber, trøffelrisotto og modne oste...">' + escapeHtml(d.menu) + '</textarea>' +
+            '<textarea class="textarea" id="nt-menu" placeholder="fx Braiserede svinekæber, trøffelrisotto og modne oste...">' + escapeHtml(d.menu) + '</textarea>' +
           '</div>' +
           '<div class="field">' +
             '<div class="row-between">' +
@@ -6739,6 +6979,8 @@
         scale: state.club.default_rating_scale || 10,
         menu: '',
         participantIds: state.members.map(function (m) { return m.id; }),
+        voteFields: preMode === 'blind' ? ['price'] : [],
+        editedVoteFields: false,
         wineCount: 4,
         wines: []
       };
@@ -6775,7 +7017,7 @@
               '<span class="score-pill"><span class="num">' + (tAvg > 0 ? fmtScore(tAvg, scale) : '–') + '</span><span class="max">/ ' + scale + '</span></span>' +
             '</div>' +
           '</div>' +
-          (t.menu ? '<div class="food-banner">' + icon('utensils', 16) + '<div style="flex:1;"><strong style="font-size:12px;text-transform:uppercase;">Aftenens menu:</strong><div class="small">' + escapeHtml(t.menu) + '</div></div></div>' : '') +
+          (vvTastingInfo(t).menu ? '<div class="food-banner">' + icon('utensils', 16) + '<div style="flex:1;"><strong style="font-size:12px;text-transform:uppercase;">Aftenens menu:</strong><div class="small">' + escapeHtml(vvTastingInfo(t).menu) + '</div></div></div>' : '') +
           '<div class="stack-sm">' +
             (t.wines || []).map(function (w) {
               var avg = avgScore(w.ratings);
@@ -6802,9 +7044,10 @@
                     '<div class="stack-sm" style="gap:6px;padding-top:6px;border-top:1px solid var(--border);">' +
                       w.ratings.map(function (r) {
                         var rName = r.member_id ? getMemberById(r.member_id).display_name : (r.guest_name || 'Gæst');
+                        var rSum = vvRenderGuessSummaryHtml(r.note, r.guessed_price);
                         return '' +
                           '<div class="row-between small" style="background:var(--bg);padding:7px 10px;border-radius:8px;">' +
-                            '<div><strong>' + escapeHtml(rName) + '</strong>' + (r.note ? ': <span class="muted">' + escapeHtml(r.note) + '</span>' : '') + (r.guessed_price ? ' <span class="muted">(Prisgæt: ' + fmtPrice(r.guessed_price) + ')</span>' : '') + '</div>' +
+                            '<div><strong>' + escapeHtml(rName) + '</strong>' + (rSum.note ? ': <span class="muted">' + escapeHtml(rSum.note) + '</span>' : '') + (rSum.items.length ? ' <span class="muted">(' + escapeHtml(rSum.items.join(' • ')) + ')</span>' : '') + '</div>' +
                             '<strong style="color:var(--primary);">' + fmtScore(r.score, scale) + ' / ' + scale + '</strong>' +
                           '</div>';
                       }).join('') +
@@ -7143,15 +7386,15 @@
           '<div class="modal-body">' +
             '<div class="field">' +
               '<label>Vinnavn *</label>' +
-              '<input type="text" class="input" name="name" value="' + escapeHtml(w ? w.name : '') + '" placeholder="F.eks. Barolo Monfortino" required />' +
+              '<input type="text" class="input" name="name" value="' + escapeHtml(w ? w.name : '') + '" placeholder="fx Barolo Monfortino" required />' +
             '</div>' +
             '<div class="grid-2">' +
               '<div class="field"><label>Producent</label><input type="text" class="input" name="producer" value="' + escapeHtml(w ? (w.producer || '') : '') + '" /></div>' +
               '<div class="field"><label>Årgang</label><input type="text" class="input" name="vintage" value="' + escapeHtml(w ? (w.vintage || '') : '') + '" placeholder="2020" /></div>' +
             '</div>' +
             '<div class="grid-2">' +
-              '<div class="field"><label>Land / Region</label><input type="text" class="input" name="region" value="' + escapeHtml(w ? (w.region || '') : '') + '" placeholder="F.eks. Piemonte, Italien" /></div>' +
-              '<div class="field"><label>Drue</label><input type="text" class="input" name="grape" value="' + escapeHtml(w ? (w.grape || '') : '') + '" placeholder="F.eks. Nebbiolo" /></div>' +
+              '<div class="field"><label>Land / Region</label><input type="text" class="input" name="region" value="' + escapeHtml(w ? (w.region || '') : '') + '" placeholder="fx Piemonte, Italien" /></div>' +
+              '<div class="field"><label>Drue</label><input type="text" class="input" name="grape" value="' + escapeHtml(w ? (w.grape || '') : '') + '" placeholder="fx Nebbiolo" /></div>' +
             '</div>' +
             '<div class="grid-3">' +
               '<div class="field"><label>Type</label><select class="select" name="wine_type">' +
@@ -7167,7 +7410,7 @@
                 }).join('') +
               '</select></div>' +
             '</div>' +
-            '<div class="field"><label>Spist til vinen (valgfri)</label><input type="text" class="input" name="food_note" value="' + escapeHtml(w ? (w.food_note || '') : '') + '" placeholder="F.eks. Grillet ribeye med bearnaise" /></div>' +
+            '<div class="field"><label>Spist til vinen (valgfri)</label><input type="text" class="input" name="food_note" value="' + escapeHtml(w ? (w.food_note || '') : '') + '" placeholder="fx Grillet ribeye med bearnaise" /></div>' +
           '</div>' +
           '<div class="modal-footer">' +
             '<button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button>' +
@@ -7201,7 +7444,8 @@
             '</div>' +
             (scaleLocked ? '<div class="small muted">Karakterskalaen er låst, fordi der allerede er afgivet stemmer.</div>' : '') +
             buildParticipantPickerHtml(getTastingParticipantIds(t), 'edit-participant', 'edit-participant-badge', 'edit-participants-all', 'edit-participants-none') +
-            '<div class="field"><label>Aftenens menu / mad</label><textarea class="textarea" name="menu">' + escapeHtml(t.menu || '') + '</textarea></div>' +
+            buildVoteCategoriesPickerHtml(vvTastingInfo(t).voteFields, 'edit-vote-field', false) +
+            '<div class="field"><label>Aftenens menu / mad</label><textarea class="textarea" name="menu">' + escapeHtml(vvTastingInfo(t).menu || '') + '</textarea></div>' +
           '</div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">' + icon('check', 15) + ' Gem ændringer</button></div>' +
         '</form>');
@@ -7271,8 +7515,11 @@
                           '<span class="small muted">' + escapeHtml(e.tastingTitle) + ' • ' + escapeHtml(e.tastingDate) + '</span>' +
                         '</div>' +
                         '<strong style="font-size:15.5px;">' + escapeHtml(e.wineName) + (e.vintage ? ' (' + escapeHtml(e.vintage) + ')' : '') + '</strong>' +
-                        '<div class="small muted">' + escapeHtml(e.producer || 'Ukendt producent') + (e.price ? ' • Pris: ' + fmtPrice(e.price) : '') + (e.guessedPrice ? ' • Prisgæt: ' + fmtPrice(e.guessedPrice) : '') + '</div>' +
-                        (e.note ? '<div class="small" style="margin-top:6px;font-style:italic;color:var(--text);">"' + escapeHtml(e.note) + '"</div>' : '') +
+                        (function () {
+                          var mSum = vvRenderGuessSummaryHtml(e.note, e.guessedPrice);
+                          return '<div class="small muted">' + escapeHtml(e.producer || 'Ukendt producent') + (e.price ? ' • Pris: ' + fmtPrice(e.price) : '') + (mSum.items.length ? ' • ' + escapeHtml(mSum.items.join(' • ')) : '') + '</div>' +
+                            (mSum.note ? '<div class="small" style="margin-top:6px;font-style:italic;color:var(--text);">"' + escapeHtml(mSum.note) + '"</div>' : '');
+                        })() +
                       '</div>' +
                       '<span class="score-pill"><span class="num">' + fmtScore(e.score, e.scale) + '</span><span class="max">/ ' + e.scale + '</span></span>' +
                     '</div>' +
@@ -7291,7 +7538,7 @@
       openModalHtml('' +
         '<div class="modal-header"><h3>Rediger aftenens menu / mad</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="save-menu" data-tasting="' + t.id + '">' +
-          '<div class="modal-body"><div class="field"><label>Aftenens menu</label><textarea class="textarea" name="menu">' + escapeHtml(t.menu || '') + '</textarea></div></div>' +
+          '<div class="modal-body"><div class="field"><label>Aftenens menu</label><textarea class="textarea" name="menu">' + escapeHtml(vvTastingInfo(t).menu || '') + '</textarea></div></div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">Gem menu</button></div>' +
         '</form>');
     }
@@ -7303,7 +7550,7 @@
       openModalHtml('' +
         '<div class="modal-header"><h3>Spist til ' + escapeHtml(w.name) + '</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="save-food-note" data-tasting="' + t.id + '" data-wine="' + w.id + '">' +
-          '<div class="modal-body"><div class="field"><label>Hvad spiste I til denne vin?</label><input type="text" class="input" name="food_note" value="' + escapeHtml(w.food_note || '') + '" placeholder="F.eks. Braiserede svinekæber med kartoffelmos" /></div></div>' +
+          '<div class="modal-body"><div class="field"><label>Hvad spiste I til denne vin?</label><input type="text" class="input" name="food_note" value="' + escapeHtml(w.food_note || '') + '" placeholder="fx Braiserede svinekæber med kartoffelmos" /></div></div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">Gem madnote</button></div>' +
         '</form>');
     }
@@ -7381,7 +7628,7 @@
         '<div class="modal-header"><h3>Tilføj medlem manuelt</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="add-member">' +
           '<div class="modal-body">' +
-            '<div class="field"><label>Navn *</label><input type="text" class="input" name="display_name" placeholder="F.eks. Chris" required /></div>' +
+            '<div class="field"><label>Navn *</label><input type="text" class="input" name="display_name" placeholder="fx Chris" required /></div>' +
             '<div class="field"><label>E-mail (valgfri)</label><input type="email" class="input" name="invited_email" placeholder="chris@eksempel.dk" /></div>' +
             '<p class="small muted">Medlemmet oprettes som en <strong>Profil</strong> i klubben, som straks kan vælges som vært i kalenderen og under "Medbragt af".</p>' +
           '</div>' +
@@ -7398,7 +7645,7 @@
         '<div class="modal-header"><h3>' + (isSelf ? 'Rediger dit navn' : 'Rediger medlemsnavn') + '</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="edit-member-name" data-member="' + m.id + '">' +
           '<div class="modal-body">' +
-            '<div class="field"><label>Visningsnavn *</label><input type="text" class="input" name="display_name" value="' + escapeHtml(m.display_name) + '" placeholder="F.eks. Anders" required /></div>' +
+            '<div class="field"><label>Visningsnavn *</label><input type="text" class="input" name="display_name" value="' + escapeHtml(m.display_name) + '" placeholder="fx Anders" required /></div>' +
             (!m.user_id
               ? '<div class="field"><label>E-mail (valgfri)</label><input type="email" class="input" name="invited_email" value="' + escapeHtml(m.invited_email || '') + '" placeholder="navn@eksempel.dk" /></div>'
               : '<p class="small muted">Navnet opdateres med det samme i hele klubben – bl.a. på smagninger, kalender og stemmer.</p>') +
@@ -7414,7 +7661,7 @@
         '<div class="modal-header"><h3>Rediger dit navn</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="edit-my-profile-name">' +
           '<div class="modal-body">' +
-            '<div class="field"><label>Dit navn *</label><input type="text" class="input" name="full_name" value="' + escapeHtml(curName) + '" placeholder="F.eks. Anders" required /></div>' +
+            '<div class="field"><label>Dit navn *</label><input type="text" class="input" name="full_name" value="' + escapeHtml(curName) + '" placeholder="fx Anders" required /></div>' +
             '<p class="small muted">Dette navn bruges som standard, når du opretter nye vinklubber eller deltager i klubber.</p>' +
           '</div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">' + icon('check', 15) + ' Gem navn</button></div>' +
@@ -7719,6 +7966,8 @@
           mode: 'blind',
           location: '',
           rating_scale: vvCalendarInfo().scale,
+          vote_fields: ['price'],
+          editedVoteFields: false,
           planned_menu: '',
           wineCount: 0,
           wines: []
@@ -7730,6 +7979,7 @@
           var existingWines = getCalendarPlannedWines(eev).map(function (w) {
             return Object.assign({}, w);
           });
+          var eevInfo = vvCalendarInfo(eev);
           state.calendarDraft = {
             id: eev.id,
             linked_tasting_id: eev.linked_tasting_id || null,
@@ -7739,8 +7989,10 @@
             title: eev.title,
             mode: eev.theme === 'open' ? 'open' : 'blind',
             location: eev.location || '',
-            rating_scale: vvCalendarInfo(eev).scale,
-            planned_menu: vvCalendarInfo(eev).menu || '',
+            rating_scale: eevInfo.scale,
+            vote_fields: eevInfo.voteFields,
+            editedVoteFields: true,
+            planned_menu: eevInfo.menu || '',
             wineCount: existingWines.length,
             wines: existingWines
           };
@@ -7903,16 +8155,18 @@
           sev.rsvps = fresh[1].data || [];
           var mode = sev.theme === 'open' ? 'open' : 'blind';
           var plannedWines = getCalendarPlannedWines(sev);
+          var calInfo = vvCalendarInfo(sev);
+          var startedMenu = buildMenuWithMeta(calInfo.menu, { voteFields: calInfo.voteFields });
           var newT = await sb.from('tastings').insert({
             club_id: state.club.id,
             title: sev.title,
             tasting_date: sev.event_date,
             location: sev.location,
-            menu: vvCalendarInfo(sev).menu || null,
+            menu: startedMenu,
             mode: mode,
             status: 'active',
             host_member_id: sev.host_member_id,
-            rating_scale: vvCalendarInfo(sev).scale
+            rating_scale: calInfo.scale
           }).select().single();
 
           if (newT.error || !newT.data) {
@@ -7948,6 +8202,7 @@
             }
           }
 
+          cacheVoteFieldsLocal('vv_tasting_vote_fields_', newT.data.id, calInfo.voteFields);
           var yesIds = vvCalendarReplies(sev).filter(function (r) { return r.status === 'yes'; }).map(function (r) { return r.member_id; });
           var calParticipants = null;
           if (yesIds.length || sev.host_member_id) {
@@ -8091,7 +8346,7 @@
             p_mode: d.mode,
             p_host_member_id: d.hostMemberId || null,
             p_rating_scale: d.scale,
-            p_menu: (d.menu || '').trim() || null,
+            p_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields }),
             p_wines: winePayload
           });
 
@@ -8103,7 +8358,7 @@
               club_id: state.club.id,
               title: d.title.trim(),
               tasting_date: d.date || TODAY_ISO,
-              menu: (d.menu || '').trim() || null,
+              menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields }),
               mode: d.mode,
               status: 'active',
               host_member_id: d.hostMemberId || null,
@@ -8136,6 +8391,7 @@
             return;
           }
 
+          cacheVoteFieldsLocal('vv_tasting_vote_fields_', createdId, d.voteFields || []);
           var savedParticipants = await saveTastingParticipants(createdId, d.participantIds || []);
           closeModal();
           state.activeTastingId = createdId;
@@ -8384,7 +8640,32 @@
         syncCalendarDraftFromDom();
       } else if (e.target.id === 'cal-inp-mode' || e.target.id === 'cal-inp-host_member_id') {
         syncCalendarDraftFromDom();
+        if (e.target.id === 'cal-inp-mode' && state.calendarDraft && !state.calendarDraft.editedVoteFields) {
+          state.calendarDraft.vote_fields = state.calendarDraft.mode === 'blind' ? ['price'] : [];
+        }
         renderCalendarEventModal(null);
+      } else if (e.target.id === 'nt-mode') {
+        syncDraftFromDom();
+        if (state.newTastingDraft && !state.newTastingDraft.editedVoteFields) {
+          state.newTastingDraft.voteFields = state.newTastingDraft.mode === 'blind' ? ['price'] : [];
+          var ntBoxes = document.querySelectorAll('input[name="nt-vote-field"]');
+          for (var nbi = 0; nbi < ntBoxes.length; nbi++) {
+            var isChk = state.newTastingDraft.voteFields.indexOf(ntBoxes[nbi].value) !== -1;
+            ntBoxes[nbi].checked = isChk;
+            var nbChip = ntBoxes[nbi].closest('.participant-chip');
+            if (nbChip) nbChip.classList.toggle('selected', isChk);
+          }
+        }
+      } else if (e.target.dataset && e.target.dataset.voteFieldChip) {
+        var vfChip = e.target.closest('.participant-chip');
+        if (vfChip) vfChip.classList.toggle('selected', e.target.checked);
+        if (e.target.name === 'cal-vote-field' && state.calendarDraft) {
+          state.calendarDraft.editedVoteFields = true;
+          syncCalendarDraftFromDom();
+        } else if (e.target.name === 'nt-vote-field' && state.newTastingDraft) {
+          state.newTastingDraft.editedVoteFields = true;
+          syncDraftFromDom();
+        }
       } else if (e.target.id === 'import-history-file') {
         var f = e.target.files && e.target.files[0];
         if (f) parseImportSpreadsheet(f);
@@ -8675,11 +8956,12 @@
           var td = getTasting(form.dataset.tasting);
           if (!td) return;
           var tdScale = Number(fd.get('rating_scale')) || Number(td.rating_scale) || 10;
+          var updatedVoteFields = normalizeVoteFields(fd.getAll('edit-vote-field'));
           var edits = {
             title: tdTitle,
             tasting_date: fd.get('tasting_date') || TODAY_ISO,
             host_member_id: fd.get('host_member_id') || null,
-            menu: (fd.get('menu') || '').trim() || null
+            menu: buildMenuWithMeta(fd.get('menu'), { voteFields: updatedVoteFields })
           };
           // Do not write a scale at all on unrelated edits. Before a change,
           // verify server-side votes as well as votes on the cached bottles.
@@ -8711,13 +8993,16 @@
             showToast('Ændringerne kunne ikke bekræftes. Kontrollér oplysningerne og prøv igen.', {type:'error'});
             return;
           }
+          cacheVoteFieldsLocal('vv_tasting_vote_fields_', td.id, updatedVoteFields);
           var cached = cacheParticipants(td.id,memberIds);
           closeModal();
           announceHostSave('Smagningen er opdateret.', {ok:!legacy,localOnly:legacy && cached});
           await refreshActiveClub();
         });
       } else if (type === 'save-menu') {
-        var mRes = await sb.from('tastings').update({ menu: (fd.get('menu') || '').trim() || null }).eq('id', form.dataset.tasting);
+        var menuTasting = getTasting(form.dataset.tasting);
+        var preservedVoteFields = menuTasting ? vvTastingInfo(menuTasting).voteFields : [];
+        var mRes = await sb.from('tastings').update({ menu: buildMenuWithMeta(fd.get('menu'), { voteFields: preservedVoteFields }) }).eq('id', form.dataset.tasting);
         if (mRes.error) showToast('Fejl: ' + mRes.error.message, { type: 'error' });
         else {
           closeModal();
