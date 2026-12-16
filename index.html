@@ -1415,7 +1415,7 @@
     .vv-start { width:min(1130px,100%); margin:auto; padding:clamp(22px,5.5vw,76px) 25px 48px; }
     .vv-hero { display:grid; grid-template-columns:1.04fr 1fr; align-items:center; gap:clamp(28px,5vw,74px); }
     .vv-start h1 { font-size:clamp(42px,4.7vw,65px); line-height:1.05; letter-spacing:-.043em; text-wrap:balance; color:var(--vv-mulberry); }
-    .vv-kicker { font-weight:750; font-size:11.5px; letter-spacing:.14em; color:#8d5b22; text-transform:uppercase; }
+    .vv-kicker { font-family:var(--font-serif); font-style:italic; font-weight:600; font-size:clamp(17px,1.55vw,21px); line-height:1.3; color:#8d5b22; margin-top:-10px; }
     .vv-hero-copy { display:grid; gap:20px; justify-items:start; }
     .vv-intro { max-width:37ch; font-size:clamp(16px,1.35vw,19px); line-height:1.55; color:#57474d; }
     .vv-steps { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
@@ -1537,7 +1537,7 @@
       .tabs-bar {grid-template-columns: .9fr 1.31fr 1fr .9fr;}
       .tabs-bar .tab-btn {font-size:11.5px;gap:2px;}
       .tabs-bar .live-dot {width:6px;height:6px;}
-      .vv-kicker {font-size:10px;}
+      .vv-kicker {font-size:16px; margin-top:-6px;}
       .brand-title {font-size:17px;}
       .auth-logo-img {width:140px;}
       .card-soft {padding:11px;}
@@ -3355,8 +3355,8 @@
     }
     function renderWelcome() {
       return '<div class="vv-start"><section class="vv-hero" aria-labelledby="vv-pitch">' +
-        '<div class="vv-hero-copy"><div class="vv-kicker">Åben smagning eller blindsmagning</div>' +
-        '<h1 id="vv-pitch">Afhold vinsmagning med venner.</h1>' +
+        '<div class="vv-hero-copy"><h1 id="vv-pitch">Vinsmagning for venner og klubber</h1>' +
+        '<p class="vv-kicker">Åben eller blindsmagning</p>' +
         '<p class="vv-intro">Gæsterne scanner en QR-kode og giver point uden login. Afslør vinderen sammen, én flaske ad gangen.</p>' +
         '<div class="vv-steps"><button type="button" class="btn btn-primary" data-action="vv-signup">Start en gratis smagning</button>' +
         '<button type="button" class="btn btn-outline" data-action="set-auth-view" data-view="code">' + icon('qr',17) + ' Deltag med kode</button></div>' +
@@ -4569,7 +4569,7 @@
       var section = inline ? 'h2' : 'h3', level = inline ? 'h3' : 'h4';
       var heading = demo ? 'Din smagsprofil i demoen' : own ? 'Min smagsprofil' : 'Smagsprofil for ' + escapeHtml(p.member.display_name);
       var n = p.n, members = inline ? state.members.filter(function (m) { return m.id !== p.member.id; }) : [];
-      var showCalc = !demo && n > 0;
+      var showCalc = inline || (!demo && n > 0);
       var accountText = own ? 'Giv point som medlem. Efter smagningen kan du se dine favoritdruer og vinområder og finde ud af, hvem der deler din smag.' :
         'Her vises de personlige favoritter, når medlemmet har givet point i en afsluttet smagning.';
       return '<section class="vv-taste"><header class="vv-taste-head"><div><' + section + '>' + heading + '</' + section + '>' +
@@ -5300,11 +5300,6 @@
             }).join('') +
           '</div>' +
 
-          '<section class="vv-taste">' +
-            '<div class="vv-taste-foot" style="border-top:none;border-radius:16px;">' +
-              vvTasteCalcHtml('Sådan beregnes smagsprofilerne') +
-            '</div>' +
-          '</section>' +
         '</div>';
     }
 
