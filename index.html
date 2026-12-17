@@ -248,6 +248,54 @@
       flex-wrap: wrap;
     }
 
+    .vv-member-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .vv-member-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .vv-member-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid var(--primary-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 16px;
+      overflow: hidden;
+    }
+    .vv-member-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .vv-avatar-preview-box {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+    }
+    .vv-avatar-preview-box .vv-member-avatar {
+      width: 64px;
+      height: 64px;
+      font-size: 20px;
+    }
     .user-pill {
       display: inline-flex;
       align-items: center;
@@ -1744,7 +1792,7 @@
     var STRIPE_PRICE_MONTHLY = 'price_1Uj0VVKUpqI2PVkFcHNszFoY';
     var STRIPE_PRICE_ANNUAL = 'price_1Uj0VRKUpqI2PVkFaIUKqinC';
     var STRIPE_PORTAL_URL = 'https://billing.stripe.com/p/login/bJeaEY4KF93ygHn8LmfMA00';
-    var FREE_TASTINGS_PER_YEAR = 1;
+    var FREE_TASTINGS_LIMIT = 1;
     var activeStripeCheckout = null;
 
     var now = new Date();
@@ -3866,7 +3914,7 @@
         '<p class="vv-intro">Opret en klub og inviter medlemmer eller lad gæster deltage via kode uden at oprette en konto. Afgiv point og afslør vinderen sammen, én flaske ad gangen.</p>' +
         '<div class="vv-steps"><button type="button" class="btn btn-primary" data-action="vv-signup">Start en gratis smagning</button>' +
         '<button type="button" class="btn btn-outline" data-action="set-auth-view" data-view="code">' + icon('qr',17) + ' Deltag med kode</button></div>' +
-        '<p class="vv-free">Én gratis smagning pr. klub om året</p></div>' +
+        '<p class="vv-free">Første smagning er gratis</p></div>' +
         '<button type="button" class="vv-preview" data-action="start-demo"><small>Blindsmagning · 3 vine</small>' + vvBottles() +
         '<span class="vv-try">' + icon('play',20) + ' Prøv en demosmagning</span><span class="vv-try-sub">Giv point og se afsløringen</span></button></section>' +
         '<section class="vv-profile-link"><span class="vv-profile-icon">' + icon('wine',30) + '</span><div>' +
@@ -5773,6 +5821,101 @@
     // =========================================================================
     // 14. FANE 7: MEDLEMMER
     // =========================================================================
+    var vvMemberAvatarCache = Object.create(null);
+
+    function vvMemberInitials(name) {
+      var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return '?';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function vvGetMemberAvatar(m) {
+      if (!m) return '';
+      if (m.avatar_url && /^data:image\/(jpeg|png|webp);base64,/i.test(m.avatar_url)) {
+        return m.avatar_url;
+      }
+      if (m.id && vvMemberAvatarCache[m.id]) {
+        return vvMemberAvatarCache[m.id];
+      }
+      if (m.id) {
+        try {
+          var saved = localStorage.getItem('vv_member_avatar_' + m.id);
+          if (saved && /^data:image\/(jpeg|png|webp);base64,/i.test(saved)) {
+            vvMemberAvatarCache[m.id] = saved;
+            return saved;
+          }
+        } catch (e) {}
+      }
+      return '';
+    }
+
+    function vvSetMemberAvatarLocal(memberId, dataUrl) {
+      if (!memberId) return;
+      if (dataUrl) {
+        vvMemberAvatarCache[memberId] = dataUrl;
+        try { localStorage.setItem('vv_member_avatar_' + memberId, dataUrl); } catch (e) {}
+      } else {
+        delete vvMemberAvatarCache[memberId];
+        try { localStorage.removeItem('vv_member_avatar_' + memberId); } catch (e) {}
+      }
+    }
+
+    function vvRenderMemberAvatarHtml(m, extraClass) {
+      var src = vvGetMemberAvatar(m);
+      var cls = 'vv-member-avatar' + (extraClass ? ' ' + extraClass : '');
+      if (src) {
+        return '<div class="' + cls + '"><img src="' + escapeHtml(src) + '" alt="' + escapeHtml(m.display_name || 'Medlem') + '" /></div>';
+      }
+      return '<div class="' + cls + '" aria-hidden="true">' + escapeHtml(vvMemberInitials(m && m.display_name)) + '</div>';
+    }
+
+    function vvCompressAvatarFile(file) {
+      return new Promise(function (resolve, reject) {
+        if (!file || !/^image\//i.test(file.type || '')) {
+          reject(new Error('Vælg venligst et billede (JPG, PNG eller WebP).'));
+          return;
+        }
+        var reader = new FileReader();
+        reader.onerror = function () { reject(new Error('Kunne ikke læse billedfilen.')); };
+        reader.onload = function () {
+          var img = new Image();
+          img.onerror = function () { reject(new Error('Billedet kunne ikke åbnes.')); };
+          img.onload = function () {
+            var maxDim = 240;
+            var w = img.naturalWidth || img.width || maxDim;
+            var h = img.naturalHeight || img.height || maxDim;
+            var scale = Math.min(1, maxDim / Math.max(w, h));
+            var cw = Math.max(1, Math.round(w * scale));
+            var ch = Math.max(1, Math.round(h * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = cw;
+            canvas.height = ch;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Kunne ikke behandle billedet.'));
+              return;
+            }
+            ctx.drawImage(img, 0, 0, cw, ch);
+            var outUrl = '';
+            try {
+              outUrl = canvas.toDataURL('image/jpeg', 0.78);
+            } catch (e) {}
+            if (!outUrl || outUrl.length > 260000) {
+              try { outUrl = canvas.toDataURL('image/jpeg', 0.6); } catch (e2) {}
+            }
+            if (!outUrl || !/^data:image\//i.test(outUrl)) {
+              reject(new Error('Billedet var for stort til at gemme. Vælg et mindre billede.'));
+              return;
+            }
+            resolve(outUrl);
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
     function renderMembers() {
       var me = getCurrentMember();
       var canManage = isAdmin();
@@ -5811,14 +5954,17 @@
               var isActiveAcc = Boolean(m.user_id);
               return '' +
                 '<article class="card stack-sm">' +
-                  '<div class="row-between" style="align-items:flex-start;">' +
-                    '<div>' +
-                      '<div class="row" style="margin-bottom:4px;">' +
-                        '<h3 style="font-size:18px;">' + escapeHtml(m.display_name) + '</h3>' +
-                        '<span class="badge ' + (m.role === 'owner' ? 'badge-gold' : m.role === 'admin' ? 'badge-primary' : 'badge-gray') + '">' + roleLabel(m.role) + '</span>' +
+                  '<div class="vv-member-card-head">' +
+                    '<div class="vv-member-identity">' +
+                      vvRenderMemberAvatarHtml(m) +
+                      '<div style="min-width:0;">' +
+                        '<div class="row" style="margin-bottom:4px;">' +
+                          '<h3 style="font-size:18px;">' + escapeHtml(m.display_name) + '</h3>' +
+                          '<span class="badge ' + (m.role === 'owner' ? 'badge-gold' : m.role === 'admin' ? 'badge-primary' : 'badge-gray') + '">' + roleLabel(m.role) + '</span>' +
+                        '</div>' +
+                        '<div class="small muted">' + escapeHtml(m.invited_email || (isActiveAcc ? 'Tilknyttet login' : 'Ingen e-mail angivet')) + '</div>' +
+                        '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' smagte flasker medbragt</div>' +
                       '</div>' +
-                      '<div class="small muted">' + escapeHtml(m.invited_email || (isActiveAcc ? 'Tilknyttet login' : 'Ingen e-mail angivet')) + '</div>' +
-                      '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' smagte flasker medbragt</div>' +
                     '</div>' +
                     '<span class="badge ' + (isActiveAcc ? 'badge-green' : 'badge-amber') + '">' + (isActiveAcc ? 'Aktiv konto' : 'Profil') + '</span>' +
                   '</div>' +
@@ -7404,21 +7550,17 @@
       return Boolean(state.club && state.club.plan === 'pro');
     }
 
-    function countTastingsThisYear() {
-      var yr = String(new Date().getFullYear());
-      return (state.tastings || []).filter(function (t) {
-        return String(t.tasting_date || '').slice(0, 4) === yr;
-      }).length;
+    function countTotalTastings() {
+      return (state.tastings || []).length;
     }
 
     function canCreateNewTasting() {
-      return isClubPro() || countTastingsThisYear() < FREE_TASTINGS_PER_YEAR;
+      return isClubPro() || countTotalTastings() < FREE_TASTINGS_LIMIT;
     }
 
     function showUpgradeModal(fromLimit) {
       destroyStripeCheckout();
-      var yr = new Date().getFullYear();
-      var used = countTastingsThisYear();
+      var used = countTotalTastings();
       var isImportUpgrade = fromLimit === 'import';
 
       openModalHtml('' +
@@ -7430,7 +7572,7 @@
             '</div>'
           : fromLimit ? '' +
             '<div class="inline-warn">' +
-              '<strong>Grænsen for gratis smagninger i ' + yr + ' er nået (' + used + '/' + FREE_TASTINGS_PER_YEAR + ').</strong> Opgrader klubben til <strong>Klub Pro</strong> for ubegrænsede smagninger resten af året.' +
+              '<strong>Jeres gratis smagning er brugt (' + used + '/' + FREE_TASTINGS_LIMIT + ').</strong> Opgrader klubben til <strong>Klub Pro</strong> for ubegrænsede smagninger.' +
             '</div>'
           : '') +
           '<p id="vv-upgrade-options" class="small muted">Ét samlet abonnement dækker hele vinklubben – alle medlemmer og gæster får ubegrænset adgang til smagninger, QR-stemmer, afsløring, Excel/CSV historik-import og fuld historik.</p>' +
@@ -7651,8 +7793,7 @@
 
     function clubPlanControls() {
       var pro = isClubPro();
-      var yr = new Date().getFullYear();
-      var used = countTastingsThisYear();
+      var used = countTotalTastings();
       return '' +
             '<div class="card-soft stack-sm" style="border-color:' + (pro ? 'var(--green-border)' : 'var(--primary-border)') + ';">' +
               '<div class="row-between">' +
@@ -7660,7 +7801,7 @@
                   '<div class="kpi-label">Abonnement</div>' +
                   '<div class="row" style="margin-top:4px;">' +
                     '<strong style="font-size:16px;color:var(--primary);">' + (pro ? 'Klub Pro' : 'Gratis plan') + '</strong>' +
-                    '<span class="badge ' + (pro ? 'badge-green' : 'badge-gray') + '">' + (pro ? 'Aktiv' : (used + ' / ' + FREE_TASTINGS_PER_YEAR + ' smagning i ' + yr)) + '</span>' +
+                    '<span class="badge ' + (pro ? 'badge-green' : 'badge-gray') + '">' + (pro ? 'Aktiv' : (used + ' / ' + FREE_TASTINGS_LIMIT + ' gratis smagning')) + '</span>' +
                   '</div>' +
                 '</div>' +
                 (pro
@@ -7959,6 +8100,32 @@
         '</form>');
     }
 
+    function buildAvatarFieldHtml(memberObj, initialDataUrl) {
+      var curUrl = initialDataUrl || (memberObj ? vvGetMemberAvatar(memberObj) : '');
+      var displayName = (memberObj && memberObj.display_name) || 'Medlem';
+      return '' +
+        '<div class="field">' +
+          '<label>Profilbillede (valgfrit)</label>' +
+          '<div class="vv-avatar-preview-box">' +
+            '<div class="vv-member-avatar" id="vv-avatar-preview">' +
+              (curUrl
+                ? '<img src="' + escapeHtml(curUrl) + '" alt="' + escapeHtml(displayName) + '" />'
+                : escapeHtml(vvMemberInitials(displayName))) +
+            '</div>' +
+            '<div class="stack-sm" style="gap:6px;flex:1;min-width:0;">' +
+              '<input type="file" id="vv-avatar-file" accept="image/*" style="font-size:12.5px;" />' +
+              '<div class="row" style="gap:6px;">' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="vv-remove-avatar-btn" data-action="vv-clear-avatar"' + (curUrl ? '' : ' style="display:none;"') + '>Fjern billede</button>' +
+              '</div>' +
+              '<span class="small muted" style="font-size:11.5px;">Vælg et billede fra din enhed. Det tilpasses automatisk.</span>' +
+            '</div>' +
+          '</div>' +
+          '<input type="hidden" id="vv-avatar-data" name="avatar_data" value="' + escapeHtml(curUrl) + '" />' +
+          '<input type="hidden" id="vv-avatar-cleared" name="avatar_cleared" value="0" />' +
+          '<div id="vv-avatar-error" class="inline-error hidden" style="margin-top:4px;"></div>' +
+        '</div>';
+    }
+
     function showAddMemberModal() {
       openModalHtml('' +
         '<div class="modal-header"><h3>Tilføj medlem manuelt</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
@@ -7966,6 +8133,7 @@
           '<div class="modal-body">' +
             '<div class="field"><label>Navn *</label><input type="text" class="input" name="display_name" placeholder="fx Chris" required /></div>' +
             '<div class="field"><label>E-mail (valgfri)</label><input type="email" class="input" name="invited_email" placeholder="chris@eksempel.dk" /></div>' +
+            buildAvatarFieldHtml(null, '') +
             '<p class="small muted">Medlemmet oprettes som en <strong>Profil</strong> i klubben, som straks kan vælges som vært i kalenderen og under "Medbragt af".</p>' +
           '</div>' +
           '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">Opret profil</button></div>' +
@@ -7978,15 +8146,16 @@
       var me = getCurrentMember();
       var isSelf = me && m.id === me.id;
       openModalHtml('' +
-        '<div class="modal-header"><h3>' + (isSelf ? 'Rediger dit navn' : 'Rediger medlemsnavn') + '</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
+        '<div class="modal-header"><h3>' + (isSelf ? 'Rediger din profil' : 'Rediger medlem') + '</h3><button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
         '<form data-form="edit-member-name" data-member="' + m.id + '">' +
           '<div class="modal-body">' +
             '<div class="field"><label>Visningsnavn *</label><input type="text" class="input" name="display_name" value="' + escapeHtml(m.display_name) + '" placeholder="fx Anders" required /></div>' +
             (!m.user_id
               ? '<div class="field"><label>E-mail (valgfri)</label><input type="email" class="input" name="invited_email" value="' + escapeHtml(m.invited_email || '') + '" placeholder="navn@eksempel.dk" /></div>'
               : '<p class="small muted">Navnet opdateres med det samme i hele klubben – bl.a. på smagninger, kalender og stemmer.</p>') +
+            buildAvatarFieldHtml(m, '') +
           '</div>' +
-          '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">' + icon('check', 15) + ' Gem navn</button></div>' +
+          '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Annuller</button><button type="submit" class="btn btn-primary">' + icon('check', 15) + ' Gem ændringer</button></div>' +
         '</form>');
     }
 
@@ -8886,6 +9055,22 @@
           showToast('Ny invitationskode genereret: ' + code, { type: 'success' });
           await refreshActiveClub();
         }
+      } else if (action === 'vv-clear-avatar') {
+        var avData = document.getElementById('vv-avatar-data');
+        var avCleared = document.getElementById('vv-avatar-cleared');
+        var avPrev = document.getElementById('vv-avatar-preview');
+        var avFile = document.getElementById('vv-avatar-file');
+        var avErr = document.getElementById('vv-avatar-error');
+        if (avData) avData.value = '';
+        if (avCleared) avCleared.value = '1';
+        if (avFile) avFile.value = '';
+        if (avErr) { avErr.textContent = ''; avErr.classList.add('hidden'); }
+        if (avPrev) {
+          var formEl = avPrev.closest('form');
+          var nameInp = formEl ? formEl.querySelector('input[name="display_name"]') : null;
+          avPrev.innerHTML = escapeHtml(vvMemberInitials(nameInp ? nameInp.value : ''));
+        }
+        btn.style.display = 'none';
       } else if (action === 'open-add-member') {
         showAddMemberModal();
       } else if (action === 'open-edit-member-name') {
@@ -9004,6 +9189,29 @@
         } else if (e.target.name === 'nt-vote-field' && state.newTastingDraft) {
           state.newTastingDraft.editedVoteFields = true;
           syncDraftFromDom();
+        }
+      } else if (e.target.id === 'vv-avatar-file') {
+        var avFileInput = e.target;
+        var selFile = avFileInput.files && avFileInput.files[0];
+        var avErrBox = document.getElementById('vv-avatar-error');
+        if (avErrBox) { avErrBox.textContent = ''; avErrBox.classList.add('hidden'); }
+        if (selFile) {
+          vvCompressAvatarFile(selFile).then(function (dataUrl) {
+            var dInp = document.getElementById('vv-avatar-data');
+            var cInp = document.getElementById('vv-avatar-cleared');
+            var pBox = document.getElementById('vv-avatar-preview');
+            var rBtn = document.getElementById('vv-remove-avatar-btn');
+            if (dInp) dInp.value = dataUrl;
+            if (cInp) cInp.value = '0';
+            if (pBox) pBox.innerHTML = '<img src="' + escapeHtml(dataUrl) + '" alt="Forhåndsvisning" />';
+            if (rBtn) rBtn.style.display = '';
+          }).catch(function (err) {
+            avFileInput.value = '';
+            if (avErrBox) {
+              avErrBox.textContent = (err && err.message) || 'Kunne ikke indlæse billedet.';
+              avErrBox.classList.remove('hidden');
+            }
+          });
         }
       } else if (e.target.id === 'import-history-file') {
         var f = e.target.files && e.target.files[0];
@@ -9372,14 +9580,27 @@
       } else if (type === 'add-member') {
         var mName = (fd.get('display_name') || '').trim();
         if (!mName) return;
-        var amRes = await sb.from('club_members').insert({
+        var avUrlAdd = String(fd.get('avatar_data') || '').trim();
+        var insertPayload = {
           club_id: state.club.id,
           display_name: mName,
           invited_email: (fd.get('invited_email') || '').trim() || null,
           role: 'member'
-        });
-        if (amRes.error) showToast('Fejl: ' + amRes.error.message, { type: 'error' });
-        else {
+        };
+        if (avUrlAdd && /^data:image\/(jpeg|png|webp);base64,/i.test(avUrlAdd)) {
+          insertPayload.avatar_url = avUrlAdd;
+        }
+        var amRes = await sb.from('club_members').insert(insertPayload).select('id').single();
+        if (amRes.error && hostColumnMissing(amRes.error, 'avatar_url')) {
+          delete insertPayload.avatar_url;
+          amRes = await sb.from('club_members').insert(insertPayload).select('id').single();
+        }
+        if (amRes.error) {
+          showToast('Kunne ikke oprette profil: ' + amRes.error.message, { type: 'error' });
+        } else {
+          if (avUrlAdd && amRes.data && amRes.data.id) {
+            vvSetMemberAvatarLocal(amRes.data.id, avUrlAdd);
+          }
           closeModal();
           showToast('Profilen "' + mName + '" er oprettet!', { type: 'success' });
           await refreshActiveClub();
@@ -9389,20 +9610,29 @@
         var newDisplayName = (fd.get('display_name') || '').trim();
         if (!newDisplayName) return;
         var targetMember = state.members.find(function (x) { return x.id === targetId; });
-        var updObj = { display_name: newDisplayName };
+        var avCleared = fd.get('avatar_cleared') === '1';
+        var avDataVal = String(fd.get('avatar_data') || '').trim();
+        var nextAvatar = avCleared ? '' : (avDataVal && /^data:image\/(jpeg|png|webp);base64,/i.test(avDataVal) ? avDataVal : vvGetMemberAvatar(targetMember));
+        var updObj = { display_name: newDisplayName, avatar_url: nextAvatar || null };
         if (targetMember && !targetMember.user_id && fd.has('invited_email')) {
           updObj.invited_email = (fd.get('invited_email') || '').trim() || null;
         }
         var emRes = await sb.from('club_members').update(updObj).eq('id', targetId);
+        var avatarColMissing = emRes.error && hostColumnMissing(emRes.error, 'avatar_url');
+        if (avatarColMissing) {
+          delete updObj.avatar_url;
+          emRes = await sb.from('club_members').update(updObj).eq('id', targetId);
+        }
         if (emRes.error) {
-          showToast('Kunne ikke gemme navn: ' + emRes.error.message, { type: 'error' });
+          showToast('Kunne ikke gemme ændringer: ' + emRes.error.message, { type: 'error' });
         } else {
+          vvSetMemberAvatarLocal(targetId, nextAvatar || '');
           if (targetMember && state.authUser && targetMember.user_id === state.authUser.id) {
             var aRes = await sb.auth.updateUser({ data: { full_name: newDisplayName } });
             if (aRes.data && aRes.data.user) state.authUser = aRes.data.user;
           }
           closeModal();
-          showToast('Navnet er opdateret til "' + newDisplayName + '"!', { type: 'success' });
+          showToast('Profilen for "' + newDisplayName + '" er opdateret!', { type: 'success' });
           await refreshActiveClub();
         }
       } else if (type === 'edit-my-profile-name') {
