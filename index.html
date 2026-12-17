@@ -5966,12 +5966,12 @@
                         '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' smagte flasker medbragt</div>' +
                       '</div>' +
                     '</div>' +
-                    '<span class="badge ' + (isActiveAcc ? 'badge-green' : 'badge-amber') + '">' + (isActiveAcc ? 'Aktiv konto' : 'Profil') + '</span>' +
+                    '<span class="badge ' + (isActiveAcc ? 'badge-green' : 'badge-amber') + '" style="white-space:nowrap;flex-shrink:0;">' + (isActiveAcc ? 'Aktiv konto' : 'Profil') + '</span>' +
                   '</div>' +
                   '<div class="row" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--border);">' +
                     '<button type="button" class="btn btn-sm btn-secondary" data-action="open-member-history" data-member="' + m.id + '">' + icon('list', 13) + ' Se historik</button>' +
                     ((canManage || (me && m.id === me.id)) ? '' +
-                      '<button type="button" class="btn btn-sm btn-outline" data-action="open-edit-member-name" data-member="' + m.id + '">' + icon('edit', 13) + ' Ret navn</button>' +
+                      '<button type="button" class="btn btn-sm btn-outline" data-action="open-edit-member-name" data-member="' + m.id + '">' + icon('edit', 13) + ' Rediger</button>' +
                       (userIsOwner && m.role !== 'owner'
                         ? '<button type="button" class="btn btn-sm btn-secondary" data-action="toggle-admin-role" data-member="' + m.id + '">' + icon('shield', 13) + ' ' + (m.role === 'admin' ? 'Fjern Admin' : 'Gør til Admin') + '</button>'
                         : '') +
