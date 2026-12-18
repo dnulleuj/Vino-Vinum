@@ -1639,6 +1639,110 @@
     }
     .vv-reveal-guess-hit { color:#6EE7B7; font-weight:700; }
     .vv-reveal-guess-miss { color:#C9BFC2; font-style:italic; }
+    .vv-tag-picker {
+      display:flex;
+      flex-wrap:wrap;
+      gap:6px;
+      margin-top:2px;
+    }
+    .vv-tag-chip {
+      display:inline-flex;
+      align-items:center;
+      gap:4px;
+      padding:5px 10px;
+      border-radius:999px;
+      border:1px solid var(--border-strong);
+      background:#FFFFFF;
+      color:var(--text-muted);
+      font-size:12px;
+      font-weight:600;
+      cursor:pointer;
+      line-height:1.25;
+      min-height:32px;
+      touch-action:manipulation;
+      transition:all 0.15s ease;
+    }
+    .vv-tag-chip:hover {
+      border-color:var(--primary-border);
+      color:var(--primary);
+      background:var(--primary-soft);
+    }
+    .vv-tag-chip.is-selected {
+      background:var(--primary);
+      border-color:var(--primary);
+      color:#FFFFFF;
+    }
+    .vv-tag-chip:focus-visible {
+      outline:3px solid var(--primary);
+      outline-offset:2px;
+    }
+    .vv-tag-pill {
+      display:inline-flex;
+      align-items:center;
+      gap:4px;
+      padding:2px 8px;
+      border-radius:999px;
+      font-size:11px;
+      font-weight:600;
+      background:var(--primary-soft);
+      color:var(--primary);
+      border:1px solid var(--primary-border);
+    }
+    .vv-tag-pill-dark {
+      display:inline-flex;
+      align-items:center;
+      gap:4px;
+      padding:3px 9px;
+      border-radius:999px;
+      font-size:12px;
+      font-weight:600;
+      background:rgba(217, 167, 38, 0.14);
+      color:#F7E5B7;
+      border:1px solid rgba(217, 167, 38, 0.35);
+    }
+    .vv-reveal-tags {
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:6px;
+      padding:10px 14px;
+      border-radius:10px;
+      background:rgba(255, 255, 255, 0.04);
+      border:1px solid rgba(255, 255, 255, 0.12);
+    }
+    .vv-side-awards-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      gap:12px;
+    }
+    .vv-side-award-card {
+      background:rgba(255, 255, 255, 0.045);
+      border:1px solid rgba(217, 167, 38, 0.24);
+      border-radius:14px;
+      padding:14px 16px;
+      display:flex;
+      flex-direction:column;
+      gap:4px;
+    }
+    .vv-side-award-label {
+      font-size:11px;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:0.05em;
+    }
+    .vv-side-award-value {
+      font-family:var(--font-serif);
+      font-size:17px;
+      font-weight:700;
+      color:#FFFFFF;
+    }
+    .vv-side-award-sub {
+      font-size:12.5px;
+      color:#D6CCD0;
+    }
+    @media(max-width:640px) {
+      .vv-tag-chip { min-height:36px; padding:6px 11px; font-size:12.5px; }
+    }
     .reveal-stage .reveal-inner, .reveal-stage .reveal-inner * { min-width:0; overflow-wrap:anywhere; }
     .reveal-stage .reveal-inner .badge { white-space:normal; }
     .reveal-stage #reveal-tasting-select { width:100%; min-width:0; }
@@ -2350,14 +2454,44 @@
       return { menu: meta.menu, voteFields: voteFields, startTime: rawTime };
     }
 
+    var VV_TASTE_TAGS = [
+      'Frugtig',
+      'Frisk syre',
+      'Fad',
+      'Tannin',
+      'Fyldig',
+      'Let',
+      'Mineralitet',
+      'Krydret',
+      'Tør',
+      'Sødme',
+      'Lang eftersmag',
+      'Bobler'
+    ];
+
+    function vvNormalizeTasteTags(arr) {
+      if (!Array.isArray(arr)) return [];
+      var map = Object.create(null);
+      VV_TASTE_TAGS.forEach(function (t) { map[t.toLowerCase()] = t; });
+      var seen = Object.create(null);
+      var result = [];
+      arr.forEach(function (item) {
+        var clean = String(item || '').replace(/[\]\|,]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        var canonical = map[clean.toLowerCase()] || clean;
+        var k = canonical.toLowerCase();
+        if (!seen[k]) {
+          seen[k] = true;
+          result.push(canonical);
+        }
+      });
+      return result;
+    }
+
     function vvParseRatingNote(rawNote) {
       var raw = String(rawNote || '');
-      var match = raw.match(/(?:^|\n\n)\[Gæt:\s*([^\]]+)\]$/);
       var guesses = { region: '', grape: '', vintage: '', producer: '', wine_name: '' };
-      if (!match) {
-        return { note: raw, guesses: guesses };
-      }
-      var cleanNote = raw.slice(0, match.index);
+      var tags = [];
       var labelToKey = {
         'område': 'region',
         'område / land': 'region',
@@ -2366,29 +2500,78 @@
         'producent': 'producer',
         'vinnavn': 'wine_name'
       };
-      match[1].split(' | ').forEach(function (part) {
-        var idx = part.indexOf(':');
-        if (idx === -1) return;
-        var lbl = part.slice(0, idx).trim().toLowerCase();
-        var val = part.slice(idx + 1).trim();
-        var key = labelToKey[lbl];
-        if (key && val) guesses[key] = val;
-      });
-      return { note: cleanNote, guesses: guesses };
+      var working = raw;
+      for (var pass = 0; pass < 2; pass++) {
+        var guessMatch = working.match(/(?:^|\n\n)\[Gæt:\s*([^\]]+)\]$/);
+        if (guessMatch) {
+          working = working.slice(0, guessMatch.index);
+          guessMatch[1].split(' | ').forEach(function (part) {
+            var idx = part.indexOf(':');
+            if (idx === -1) return;
+            var lbl = part.slice(0, idx).trim().toLowerCase();
+            var val = part.slice(idx + 1).trim();
+            var key = labelToKey[lbl];
+            if (key && val) guesses[key] = val;
+          });
+          continue;
+        }
+        var tagMatch = working.match(/(?:^|\n\n)\[Tags:\s*([^\]]+)\]$/);
+        if (tagMatch) {
+          working = working.slice(0, tagMatch.index);
+          tags = vvNormalizeTasteTags(tagMatch[1].split(','));
+          continue;
+        }
+        break;
+      }
+      return { note: working, guesses: guesses, tags: tags };
     }
 
-    function vvFormatRatingNote(cleanNote, guesses) {
+    function vvFormatRatingNote(cleanNote, guesses, tags) {
       var noteStr = String(cleanNote || '').trim();
       var g = guesses || {};
-      var parts = [];
+      var normTags = vvNormalizeTasteTags(tags);
+      var guessParts = [];
       VV_VOTE_CATEGORIES.forEach(function (cat) {
         if (cat.key === 'price') return;
         var val = String(g[cat.key] || '').replace(/[\]\|]/g, ' ').replace(/\s+/g, ' ').trim();
-        if (val) parts.push(cat.shortLabel + ': ' + val);
+        if (val) guessParts.push(cat.shortLabel + ': ' + val);
       });
-      if (!parts.length) return noteStr || null;
-      var suffix = '[Gæt: ' + parts.join(' | ') + ']';
-      return noteStr ? (noteStr + '\n\n' + suffix) : suffix;
+      var blocks = [];
+      if (noteStr) blocks.push(noteStr);
+      if (normTags.length) blocks.push('[Tags: ' + normTags.join(', ') + ']');
+      if (guessParts.length) blocks.push('[Gæt: ' + guessParts.join(' | ') + ']');
+      return blocks.length ? blocks.join('\n\n') : null;
+    }
+
+    function vvTasteTagChipsHtml(tags, darkMode) {
+      var list = vvNormalizeTasteTags(tags);
+      if (!list.length) return '';
+      var cls = darkMode ? 'vv-tag-pill-dark' : 'vv-tag-pill';
+      return list.map(function (t) {
+        return '<span class="' + cls + '">' + escapeHtml(t) + '</span>';
+      }).join(' ');
+    }
+
+    function vvRevealWineTagsHtml(wine) {
+      var counts = Object.create(null);
+      (wine.ratings || []).forEach(function (r) {
+        var parsed = vvParseRatingNote(r.note);
+        parsed.tags.forEach(function (tag) {
+          counts[tag] = (counts[tag] || 0) + 1;
+        });
+      });
+      var top = Object.keys(counts).map(function (tag) {
+        return { tag: tag, count: counts[tag] };
+      }).sort(function (a, b) {
+        return b.count - a.count || a.tag.localeCompare(b.tag, 'da');
+      }).slice(0, 6);
+      if (!top.length) return '';
+      return '<div class="vv-reveal-tags">' +
+        '<span class="small" style="color:#C9BFC2;font-weight:700;margin-right:4px;">Smags-tags:</span>' +
+        top.map(function (item) {
+          return '<span class="vv-tag-pill-dark">' + escapeHtml(item.tag) + (item.count > 1 ? ' ×' + item.count : '') + '</span>';
+        }).join('') +
+      '</div>';
     }
 
     // Normalisering og blød sammenligning til gæt på område, drue, årgang, producent og vinnavn.
@@ -2635,6 +2818,7 @@
       }
       return {
         note: parsed.note,
+        tags: parsed.tags,
         items: items
       };
     }
@@ -2897,19 +3081,85 @@
       var winners = ranked.filter(function (item) { return item.rank === 1; });
 
       var judgeMap = Object.create(null);
+      var tagTotals = Object.create(null);
       validWines.forEach(function (w) {
         (w.ratings || []).forEach(function (r) {
           var key = r.member_id || r.guest_session_id || 'anon';
           var name = r.member_id ? getMemberById(r.member_id).display_name : (r.guest_name || 'Gæst');
-          if (!judgeMap[key]) judgeMap[key] = { name: name, sum: 0, count: 0 };
+          if (!judgeMap[key]) judgeMap[key] = { name: name, sum: 0, count: 0, noteCount: 0, tagCount: 0 };
           judgeMap[key].sum += Number(r.score || 0);
           judgeMap[key].count += 1;
+          var parsed = vvParseRatingNote(r.note);
+          if (parsed.note && parsed.note.trim()) judgeMap[key].noteCount += 1;
+          if (parsed.tags && parsed.tags.length) {
+            judgeMap[key].tagCount += parsed.tags.length;
+            parsed.tags.forEach(function (tag) {
+              tagTotals[tag] = (tagTotals[tag] || 0) + 1;
+            });
+          }
         });
       });
       var judges = Object.keys(judgeMap).map(function (k) {
-        return { name: judgeMap[k].name, avg: judgeMap[k].sum / judgeMap[k].count };
+        var j = judgeMap[k];
+        return {
+          name: j.name,
+          avg: j.sum / j.count,
+          count: j.count,
+          noteCount: j.noteCount,
+          tagCount: j.tagCount,
+          activityScore: j.noteCount * 2 + j.tagCount
+        };
       });
-      judges.sort(function (a, b) { return a.avg - b.avg; });
+      judges.sort(function (a, b) { return a.avg - b.avg || a.name.localeCompare(b.name, 'da'); });
+
+      var toughestJudge = judges[0] || { name: 'Ingen stemmer', avg: 0 };
+      var generousJudge = null;
+      if (judges.length >= 2) {
+        var maxAvg = judges[judges.length - 1].avg;
+        if (maxAvg - toughestJudge.avg > 0.001) {
+          var genWinners = judges.filter(function (j) { return Math.abs(j.avg - maxAvg) < 0.001; });
+          generousJudge = {
+            name: genWinners.map(function (j) { return j.name; }).join(' & '),
+            avg: maxAvg
+          };
+        }
+      }
+
+      var spreadWines = ranked.filter(function (w) { return (w.ratings || []).length >= 2; }).map(function (w) {
+        var sc = w.ratings.map(function (r) { return Number(r.score || 0); });
+        var mn = Math.min.apply(null, sc);
+        var mx = Math.max.apply(null, sc);
+        return { wine: w, min: mn, max: mx, diff: mx - mn };
+      });
+      var biggestDisagreement = null;
+      var mostAgreed = null;
+      if (spreadWines.length >= 1) {
+        var byDiffDesc = spreadWines.slice().sort(function (a, b) { return b.diff - a.diff || Number(a.wine.order_index) - Number(b.wine.order_index); });
+        if (byDiffDesc[0].diff > 0) biggestDisagreement = byDiffDesc[0];
+      }
+      if (spreadWines.length >= 2) {
+        var byDiffAsc = spreadWines.slice().sort(function (a, b) { return a.diff - b.diff || b.wine.avg - a.wine.avg; });
+        if (!biggestDisagreement || byDiffAsc[0].wine.id !== biggestDisagreement.wine.id) {
+          mostAgreed = byDiffAsc[0];
+        }
+      }
+
+      var noteWriters = judges.filter(function (j) { return j.activityScore > 0; })
+        .sort(function (a, b) { return b.activityScore - a.activityScore || b.noteCount - a.noteCount || a.name.localeCompare(b.name, 'da'); });
+      var topNoteWriter = null;
+      if (noteWriters.length) {
+        var topAct = noteWriters[0].activityScore;
+        var tiedWriters = noteWriters.filter(function (j) { return j.activityScore === topAct; });
+        topNoteWriter = {
+          name: tiedWriters.map(function (j) { return j.name; }).join(' & '),
+          noteCount: noteWriters[0].noteCount,
+          tagCount: noteWriters[0].tagCount
+        };
+      }
+
+      var topTagEntries = Object.keys(tagTotals).map(function (tag) { return { tag: tag, count: tagTotals[tag] }; })
+        .sort(function (a, b) { return b.count - a.count || a.tag.localeCompare(b.tag, 'da'); });
+      var topTasteTag = topTagEntries.length ? topTagEntries[0] : null;
 
       var bestValue=ranked.filter(function(w){return Number(w.price)>0;}).sort(function(a,b){return b.valueRatio-a.valueRatio;})[0]||null;
       return {
@@ -2917,7 +3167,12 @@
         winner: ranked[0] || null,
         winners: winners,
         bestValue: bestValue,
-        toughestJudge: judges[0] || { name: 'Ingen stemmer', avg: 0 },
+        toughestJudge: toughestJudge,
+        generousJudge: generousJudge,
+        biggestDisagreement: biggestDisagreement,
+        mostAgreed: mostAgreed,
+        topNoteWriter: topNoteWriter,
+        topTasteTag: topTasteTag,
         participantCount: judges.length
       };
     }
@@ -4204,6 +4459,7 @@
       var display = voteScoreLabel(score,scale);
       var parsedSaved = vvParseRatingNote(saved && saved.note);
       var note = draft ? draft.note : parsedSaved.note;
+      var selectedTags = (draft && Array.isArray(draft.tags)) ? vvNormalizeTasteTags(draft.tags) : parsedSaved.tags;
       var price = draft ? draft.price : saved && saved.guessed_price != null ? saved.guessed_price : '';
       var draftGuesses = (draft && draft.guesses) || {};
       var blind = t.mode === 'blind';
@@ -4223,6 +4479,14 @@
           '<input class="input" type="text" id="' + uid + '-guess-' + cat.key + '" name="guess_' + cat.key + '" data-vv-field value="' + esc(gVal) + '" placeholder="' + escapeHtml(cat.placeholder) + '" /></div>';
       }).join('');
       var statusHtml = '<span data-vv-status role="status" class="badge badge-' + status[0] + '">' + status[1] + '</span>';
+      var tagsPickerHtml = '<div class="field"><label>Hurtige smags-tags (valgfri)</label>' +
+        '<input type="hidden" name="tasteTags" value="' + esc(selectedTags.join(',')) + '" />' +
+        '<div class="vv-tag-picker" role="group" aria-label="Hurtige smags-tags">' +
+          VV_TASTE_TAGS.map(function (tag) {
+            var on = selectedTags.indexOf(tag) !== -1;
+            return '<button type="button" class="vv-tag-chip' + (on ? ' is-selected' : '') + '" data-action="vv-toggle-tag" data-tag="' + esc(tag) + '" aria-pressed="' + on + '">' + esc(tag) + '</button>';
+          }).join('') +
+        '</div></div>';
       var noteHtml = '<div class="field"><label for="' + uid + '-note">Smagsnote (valgfri)</label>' +
         '<input type="text" name="note" class="input" id="' + uid + '-note" data-vv-field value="' + esc(note) + '" placeholder="fx kirsebær og god syre" /></div>';
       var saveHtml = '<button type="submit" class="btn btn-primary vv-save"' + (pending ? ' disabled' : '') + '>' +
@@ -4251,6 +4515,7 @@
           '</div>' +
         '</div>' +
         (guessFieldsHtml ? (compact ? '<div class="grid-2" style="gap:10px;">' + guessFieldsHtml + '</div>' : guessFieldsHtml) : '') +
+        tagsPickerHtml +
         '<div data-vv-alert class="inline-error" role="alert"' + (error ? '' : ' hidden') + '>' + esc(error) + '</div>' +
         (compact ? '<div class="vv-note-row">' + noteHtml + saveHtml + '</div>' : noteHtml + saveHtml) + '</form>';
     }
@@ -4302,6 +4567,7 @@
             esc([w.name ? 'Vin #' + w.order_index : '',w.producer,w.vintage,w.region,w.grape].filter(Boolean).join(' · ')) +
             '</div><div class="row">' +
             (my ? '<span class="badge badge-green">Din karakter ' + fmtScore(my.score, scale) + ' / ' + scale + '</span>' +
+              (mySummary.tags.length ? vvTasteTagChipsHtml(mySummary.tags, false) : '') +
               mySummary.items.map(function (it) { return '<span class="badge ' + (it.matched === true ? 'badge-green' : 'badge-gray') + '">' + (it.matched === true ? '✓ ' : '') + esc(it.text) + '</span>'; }).join('') +
               (mySummary.note ? '<div class="small muted">' + esc(mySummary.note) + '</div>' : '')
               : '<span class="badge badge-gray">Ikke bedømt</span>') + '</div></li>';
@@ -4360,16 +4626,18 @@
         var inp = e['guess_' + gk];
         if (inp) guesses[gk] = inp.value;
       });
+      var tagsList = e.tasteTags ? vvNormalizeTasteTags(String(e.tasteTags.value || '').split(',')) : [];
       var d = {scale:scale,score:slider.dataset.picked === '1' ? Number(slider.value) : null,
-        price:e.guessedPrice ? e.guessedPrice.value : '',note:e.note.value,guesses:guesses};
+        price:e.guessedPrice ? e.guessedPrice.value : '',note:e.note.value,tags:tagsList,guesses:guesses};
       var existing = myWineVote(ctx.wine,ctx.guest);
       var existingParsed = vvParseRatingNote(existing && existing.note);
       var guessesUnchanged = VV_EXTRA_GUESS_KEYS.every(function (gk) {
         return String(existingParsed.guesses[gk] || '') === String(guesses[gk] || '');
       });
-      var unchanged = existing ? Number(existing.score) === d.score && existingParsed.note === d.note && guessesUnchanged &&
+      var tagsUnchanged = existingParsed.tags.join('|') === tagsList.join('|');
+      var unchanged = existing ? Number(existing.score) === d.score && existingParsed.note === d.note && tagsUnchanged && guessesUnchanged &&
           (!e.guessedPrice || Number(existing.guessed_price || 0) === Number(d.price || 0)) :
-        d.score === null && !d.price && !d.note && guessesUnchanged;
+        d.score === null && !d.price && !d.note && !tagsList.length && guessesUnchanged;
       var hadDraft = voteDrafts.has(ctx.key);
       keepVoteDraft(ctx.key,unchanged && !votePending.has(ctx.key) ? null : d);
       voteErrors.delete(ctx.key);
@@ -4401,6 +4669,23 @@
       if (btn.dataset.action === 'vv-browse') {
         var box = btn.closest('#vv-gallery'), ctx = box && voteContext(box);
         if (ctx) moveVoteGallery(ctx.t,ctx.guest,btn.dataset.dir);
+        return;
+      }
+      if (btn.dataset.action === 'vv-toggle-tag') {
+        var form = btn.form || (btn.closest && btn.closest('form'));
+        var hiddenInp = form && form.elements && form.elements.tasteTags;
+        if (!hiddenInp) return;
+        var tagName = String(btn.dataset.tag || '').trim();
+        if (!tagName) return;
+        var cur = vvNormalizeTasteTags(String(hiddenInp.value || '').split(','));
+        var idx = cur.indexOf(tagName);
+        if (idx === -1) cur.push(tagName);
+        else cur.splice(idx, 1);
+        hiddenInp.value = cur.join(',');
+        var nowOn = idx === -1;
+        btn.classList.toggle('is-selected', nowOn);
+        btn.setAttribute('aria-pressed', String(nowOn));
+        trackVoteInput(hiddenInp);
         return;
       }
       var slider = btn.form && btn.form.elements.score;
@@ -4438,14 +4723,15 @@
         var val = fd.get('guess_' + gk);
         if (val !== null) guesses[gk] = String(val);
       });
-      var draft = {scale:scale, score:score, price:String(price), note:note, guesses:guesses};
+      var tagsList = vvNormalizeTasteTags(String(fd.get('tasteTags') || '').split(','));
+      var draft = {scale:scale, score:score, price:String(price), note:note, tags:tagsList, guesses:guesses};
       keepVoteDraft(key,draft);
       voteErrors.delete(key);
       votePending.add(key);
       updateVoteCard(form,ctx);
       var moves = voteView(t,guest).moves;
       var actor = guest ? state.guestSessionId : getCurrentMember().id;
-      var packedNote = vvFormatRatingNote(note, guesses);
+      var packedNote = vvFormatRatingNote(note, guesses, tagsList);
       var vote = {tasting_wine_id:ctx.wine.id,score:score,guessed_price:price ? Number(price) : null,note:packedNote};
       var failed = false;
       try {
@@ -5754,6 +6040,7 @@
               '</div>' +
             '</div>' +
             '<div class="reveal-food">' + icon('utensils', 16) + '<div><strong>Spist til vinen:</strong> ' + escapeHtml(w.food_note || 'Ikke angivet') + '</div></div>' +
+            vvRevealWineTagsHtml(w) +
             vvRevealWineGuessesHtml(w) +
             '<div class="row-between">' +
               '<div class="row">' +
@@ -5791,6 +6078,65 @@
             '</div>' +
             finaleGuessAward(bt) +
             finaleCorrectGuessAward(bt) +
+            (function () {
+              var sideCards = [];
+              if (res.generousJudge) {
+                sideCards.push(
+                  '<div class="vv-side-award-card">' +
+                    '<div class="vv-side-award-label" style="color:#86EFAC;">Mest generøse gane</div>' +
+                    '<div class="vv-side-award-value">' + escapeHtml(res.generousJudge.name) + '</div>' +
+                    '<div class="vv-side-award-sub">Snit: ' + fmtScore(res.generousJudge.avg, scale) + ' / ' + scale + '</div>' +
+                  '</div>'
+                );
+              }
+              if (res.biggestDisagreement) {
+                var bd = res.biggestDisagreement;
+                sideCards.push(
+                  '<div class="vv-side-award-card">' +
+                    '<div class="vv-side-award-label" style="color:#FCD34D;">Aftenens vandskiller</div>' +
+                    '<div class="vv-side-award-value">' + escapeHtml(bd.wine.name) + '</div>' +
+                    '<div class="vv-side-award-sub">Størst uenighed: ' + fmtScore(bd.min, scale) + ' – ' + fmtScore(bd.max, scale) + ' (forskel: ' + fmtScore(bd.diff, scale) + ')</div>' +
+                  '</div>'
+                );
+              }
+              if (res.mostAgreed) {
+                var ma = res.mostAgreed;
+                sideCards.push(
+                  '<div class="vv-side-award-card">' +
+                    '<div class="vv-side-award-label" style="color:#93C5FD;">Mest enige om</div>' +
+                    '<div class="vv-side-award-value">' + escapeHtml(ma.wine.name) + '</div>' +
+                    '<div class="vv-side-award-sub">' + (ma.diff === 0 ? 'Alle gav samme karakter (' + fmtScore(ma.min, scale) + ')' : 'Inden for ' + fmtScore(ma.diff, scale) + ' point (' + fmtScore(ma.min, scale) + ' – ' + fmtScore(ma.max, scale) + ')') + '</div>' +
+                  '</div>'
+                );
+              }
+              if (res.topNoteWriter) {
+                var nw = res.topNoteWriter;
+                var detailParts = [];
+                if (nw.noteCount) detailParts.push(nw.noteCount + (nw.noteCount === 1 ? ' note' : ' noter'));
+                if (nw.tagCount) detailParts.push(nw.tagCount + (nw.tagCount === 1 ? ' tag' : ' tags'));
+                sideCards.push(
+                  '<div class="vv-side-award-card">' +
+                    '<div class="vv-side-award-label" style="color:#F9A8D4;">Aftenens sommelier-pen</div>' +
+                    '<div class="vv-side-award-value">' + escapeHtml(nw.name) + '</div>' +
+                    '<div class="vv-side-award-sub">' + escapeHtml(detailParts.join(' · ')) + '</div>' +
+                  '</div>'
+                );
+              }
+              if (res.topTasteTag) {
+                sideCards.push(
+                  '<div class="vv-side-award-card">' +
+                    '<div class="vv-side-award-label" style="color:#FDE68A;">Aftenens smags-tag</div>' +
+                    '<div class="vv-side-award-value">' + escapeHtml(res.topTasteTag.tag) + '</div>' +
+                    '<div class="vv-side-award-sub">Valgt ' + res.topTasteTag.count + (res.topTasteTag.count === 1 ? ' gang' : ' gange') + ' i aften</div>' +
+                  '</div>'
+                );
+              }
+              if (!sideCards.length) return '';
+              return '<section class="reveal-card stack-sm">' +
+                '<div class="small" style="color:var(--gold-bright);font-weight:700;text-transform:uppercase;">Sjove sidekåringer</div>' +
+                '<div class="vv-side-awards-grid">' + sideCards.join('') + '</div>' +
+              '</section>';
+            })() +
             '<div class="reveal-card stack-sm">' +
               '<h3 style="font-size:18px;color:var(--gold-bright);">Samlet stilling</h3>' +
               res.ranked.map(function (w, idx) {
@@ -7530,7 +7876,7 @@
                           '<div class="row-between small" style="background:var(--bg);padding:7px 10px;border-radius:8px;">' +
                             '<div class="stack-sm" style="gap:4px;">' +
                               '<div><strong>' + escapeHtml(rName) + '</strong>' + (rSum.note ? ': <span class="muted">' + escapeHtml(rSum.note) + '</span>' : '') + '</div>' +
-                              (rSum.items.length ? '<div class="row" style="gap:5px;">' + vvGuessInlineChipsHtml(rSum.items) + '</div>' : '') +
+                              ((rSum.tags.length || rSum.items.length) ? '<div class="row" style="gap:5px;">' + vvTasteTagChipsHtml(rSum.tags, false) + (rSum.tags.length && rSum.items.length ? ' ' : '') + vvGuessInlineChipsHtml(rSum.items) + '</div>' : '') +
                             '</div>' +
                             '<strong style="color:var(--primary);">' + fmtScore(r.score, scale) + ' / ' + scale + '</strong>' +
                           '</div>';
@@ -8000,7 +8346,7 @@
                         (function () {
                           var mSum = vvRenderGuessSummaryHtml(e.note, e.guessedPrice, { name: e.wineName, producer: e.producer, vintage: e.vintage, region: e.region, grape: e.grape });
                           return '<div class="small muted">' + escapeHtml(e.producer || 'Ukendt producent') + (e.price ? ' • Pris: ' + fmtPrice(e.price) : '') + '</div>' +
-                            (mSum.items.length ? '<div class="row" style="gap:5px;margin-top:5px;">' + vvGuessInlineChipsHtml(mSum.items) + '</div>' : '') +
+                            ((mSum.tags.length || mSum.items.length) ? '<div class="row" style="gap:5px;margin-top:5px;">' + vvTasteTagChipsHtml(mSum.tags, false) + (mSum.tags.length && mSum.items.length ? ' ' : '') + vvGuessInlineChipsHtml(mSum.items) + '</div>' : '') +
                             (mSum.note ? '<div class="small" style="margin-top:6px;font-style:italic;color:var(--text);">"' + escapeHtml(mSum.note) + '"</div>' : '');
                         })() +
                       '</div>' +
@@ -8300,7 +8646,7 @@
       if(action==='vv-close-vote'){await vvEndTasting(btn.dataset.tasting,true,btn);return;}
       if(action==='login-google' && !vvServiceNeeded())return;
 
-      if (action === 'vv-grade' || action === 'vv-pick' || action === 'vv-browse') {
+      if (action === 'vv-grade' || action === 'vv-pick' || action === 'vv-browse' || action === 'vv-toggle-tag') {
         voteButton(btn);
         return;
       }
