@@ -5835,6 +5835,10 @@
       if (m.avatar_url && /^data:image\/(jpeg|png|webp);base64,/i.test(m.avatar_url)) {
         return m.avatar_url;
       }
+      if (state.authUser && m.user_id && m.user_id === state.authUser.id && state.authUser.user_metadata && state.authUser.user_metadata.avatar_url) {
+        var metaAv = String(state.authUser.user_metadata.avatar_url);
+        if (/^data:image\/(jpeg|png|webp);base64,/i.test(metaAv)) return metaAv;
+      }
       if (m.id && vvMemberAvatarCache[m.id]) {
         return vvMemberAvatarCache[m.id];
       }
@@ -5882,7 +5886,7 @@
           var img = new Image();
           img.onerror = function () { reject(new Error('Billedet kunne ikke åbnes.')); };
           img.onload = function () {
-            var maxDim = 240;
+            var maxDim = 160;
             var w = img.naturalWidth || img.width || maxDim;
             var h = img.naturalHeight || img.height || maxDim;
             var scale = Math.min(1, maxDim / Math.max(w, h));
@@ -5896,13 +5900,15 @@
               reject(new Error('Kunne ikke behandle billedet.'));
               return;
             }
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
             ctx.drawImage(img, 0, 0, cw, ch);
             var outUrl = '';
             try {
-              outUrl = canvas.toDataURL('image/jpeg', 0.78);
+              outUrl = canvas.toDataURL('image/jpeg', 0.72);
             } catch (e) {}
-            if (!outUrl || outUrl.length > 260000) {
-              try { outUrl = canvas.toDataURL('image/jpeg', 0.6); } catch (e2) {}
+            if (!outUrl || outUrl.length > 45000) {
+              try { outUrl = canvas.toDataURL('image/jpeg', 0.52); } catch (e2) {}
             }
             if (!outUrl || !/^data:image\//i.test(outUrl)) {
               reject(new Error('Billedet var for stort til at gemme. Vælg et mindre billede.'));
@@ -9617,22 +9623,37 @@
         if (targetMember && !targetMember.user_id && fd.has('invited_email')) {
           updObj.invited_email = (fd.get('invited_email') || '').trim() || null;
         }
-        var emRes = await sb.from('club_members').update(updObj).eq('id', targetId);
+        var emRes = await sb.from('club_members').update(updObj).eq('id', targetId).select('*').single();
         var avatarColMissing = emRes.error && hostColumnMissing(emRes.error, 'avatar_url');
         if (avatarColMissing) {
           delete updObj.avatar_url;
-          emRes = await sb.from('club_members').update(updObj).eq('id', targetId);
+          emRes = await sb.from('club_members').update(updObj).eq('id', targetId).select('*').single();
         }
-        if (emRes.error) {
+        var isOwnAccount = Boolean(targetMember && state.authUser && targetMember.user_id === state.authUser.id);
+        var authMetaSaved = false;
+        if (isOwnAccount) {
+          var metaPayload = { full_name: newDisplayName };
+          if (nextAvatar && nextAvatar.length <= 45000) {
+            metaPayload.avatar_url = nextAvatar;
+          } else if (avCleared) {
+            metaPayload.avatar_url = null;
+          }
+          var aRes = await sb.auth.updateUser({ data: metaPayload });
+          if (aRes.data && aRes.data.user) {
+            state.authUser = aRes.data.user;
+            authMetaSaved = true;
+          }
+        }
+        if (emRes.error && !(avatarColMissing && isOwnAccount && authMetaSaved)) {
           showToast('Kunne ikke gemme ændringer: ' + emRes.error.message, { type: 'error' });
         } else {
           vvSetMemberAvatarLocal(targetId, nextAvatar || '');
-          if (targetMember && state.authUser && targetMember.user_id === state.authUser.id) {
-            var aRes = await sb.auth.updateUser({ data: { full_name: newDisplayName } });
-            if (aRes.data && aRes.data.user) state.authUser = aRes.data.user;
-          }
           closeModal();
-          showToast('Profilen for "' + newDisplayName + '" er opdateret!', { type: 'success' });
+          if (avatarColMissing && !authMetaSaved) {
+            showToast('Profilbillede er gemt på denne enhed (tilføj evt. kolonnen avatar_url på club_members i Supabase for synk på alle enheder).', { type: 'success', duration: 6500 });
+          } else {
+            showToast('Profilen for "' + newDisplayName + '" er opdateret!', { type: 'success' });
+          }
           await refreshActiveClub();
         }
       } else if (type === 'edit-my-profile-name') {
