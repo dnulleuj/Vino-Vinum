@@ -1740,6 +1740,61 @@
       font-size:12.5px;
       color:#D6CCD0;
     }
+    .vv-records-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+      gap:12px;
+    }
+    .vv-record-card {
+      background:var(--bg);
+      border:1px solid var(--border);
+      border-radius:14px;
+      padding:14px 16px;
+      display:flex;
+      flex-direction:column;
+      gap:4px;
+      transition:border-color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
+    }
+    .vv-record-card.is-clickable {
+      cursor:pointer;
+    }
+    .vv-record-card.is-clickable:hover {
+      border-color:var(--primary-border);
+      background:#FFFFFF;
+      transform:translateY(-1px);
+    }
+    .vv-record-card.is-highlight {
+      background:linear-gradient(135deg, #FBF4E2 0%, #FAF8F5 100%);
+      border-color:var(--gold-border);
+    }
+    .vv-record-label {
+      font-size:11px;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:0.05em;
+      color:var(--primary);
+      display:flex;
+      align-items:center;
+      gap:5px;
+    }
+    .vv-record-value {
+      font-family:var(--font-serif);
+      font-size:18px;
+      font-weight:700;
+      color:var(--text);
+      line-height:1.25;
+      margin-top:2px;
+    }
+    .vv-record-sub {
+      font-size:12.5px;
+      color:var(--text-muted);
+    }
+    .vv-member-stats {
+      display:flex;
+      flex-wrap:wrap;
+      gap:6px;
+      margin-top:6px;
+    }
     @media(max-width:640px) {
       .vv-tag-chip { min-height:36px; padding:6px 11px; font-size:12.5px; }
     }
@@ -5497,6 +5552,280 @@
       return vvTasteSection(vvTasteProfile(people[0],wines,people),'demo');
     }
 
+    function vvComputeClubRecords(archivedTastings, wines) {
+      var memberWins = Object.create(null);
+      var memberHosted = Object.create(null);
+      var memberBrought = Object.create(null);
+      var tagCounts = Object.create(null);
+
+      (archivedTastings || []).forEach(function (t) {
+        if (t.host_member_id) {
+          memberHosted[t.host_member_id] = (memberHosted[t.host_member_id] || 0) + 1;
+        }
+        var scale = Number(t.rating_scale || 10);
+        var ratedInTasting = (t.wines || []).filter(function (w) {
+          return vvValidVotes(t, w).length > 0;
+        }).map(function (w) {
+          var valid = vvValidVotes(t, w);
+          return { wine: w, avg: avgScore(valid), norm10: avgScore(valid) * 10 / scale };
+        });
+        if (ratedInTasting.length) {
+          ratedInTasting.sort(function (a, b) { return b.avg - a.avg; });
+          var topAvg = ratedInTasting[0].avg;
+          var winningMembersThisTasting = Object.create(null);
+          ratedInTasting.forEach(function (item) {
+            if (Math.abs(item.avg - topAvg) < 1e-8 && item.wine.brought_by_member_id) {
+              winningMembersThisTasting[item.wine.brought_by_member_id] = true;
+            }
+          });
+          Object.keys(winningMembersThisTasting).forEach(function (mid) {
+            memberWins[mid] = (memberWins[mid] || 0) + 1;
+          });
+        }
+        (t.wines || []).forEach(function (w) {
+          if (w.brought_by_member_id) {
+            memberBrought[w.brought_by_member_id] = (memberBrought[w.brought_by_member_id] || 0) + 1;
+          }
+          (w.ratings || []).forEach(function (r) {
+            var parsed = vvParseRatingNote(r.note);
+            parsed.tags.forEach(function (tag) {
+              tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+            });
+          });
+        });
+      });
+
+      var ratedWines = (wines || []).filter(function (w) { return w.ratings && w.ratings.length > 0; });
+      var bestWine = null;
+      if (ratedWines.length) {
+        bestWine = ratedWines.slice().sort(function (a, b) {
+          return b.norm10 - a.norm10 || b.ratings.length - a.ratings.length || (b.tastingDate || '').localeCompare(a.tastingDate || '');
+        })[0];
+      }
+
+      var bestValueWine = null;
+      var valuedWines = ratedWines.filter(function (w) { return Number(w.price) > 0; }).map(function (w) {
+        return { wine: w, ratio: w.norm10 / (Number(w.price) / 100) };
+      });
+      if (valuedWines.length) {
+        valuedWines.sort(function (a, b) { return b.ratio - a.ratio || b.wine.norm10 - a.wine.norm10; });
+        bestValueWine = valuedWines[0].wine;
+      }
+
+      var mostPolarized = null;
+      var spreadCandidates = ratedWines.filter(function (w) { return w.ratings.length >= 2; }).map(function (w) {
+        var scale = Number(w.scale || 10);
+        var scores = w.ratings.map(function (r) { return Number(r.score || 0); }).filter(function (n) { return Number.isFinite(n) && n >= 1 && n <= scale; });
+        if (scores.length < 2) return null;
+        var mn = Math.min.apply(null, scores);
+        var mx = Math.max.apply(null, scores);
+        var diff = mx - mn;
+        var normDiff = diff * 10 / scale;
+        return { wine: w, min: mn, max: mx, diff: diff, normDiff: normDiff, scale: scale };
+      }).filter(function (x) { return x && x.diff > 0; });
+      if (spreadCandidates.length) {
+        spreadCandidates.sort(function (a, b) { return b.normDiff - a.normDiff || b.wine.ratings.length - a.wine.ratings.length; });
+        mostPolarized = spreadCandidates[0];
+      }
+
+      function topFromMap(countMap) {
+        var ids = Object.keys(countMap).filter(function (id) { return countMap[id] > 0; });
+        if (!ids.length) return null;
+        ids.sort(function (a, b) {
+          return countMap[b] - countMap[a] || getMemberById(a).display_name.localeCompare(getMemberById(b).display_name, 'da');
+        });
+        var maxCount = countMap[ids[0]];
+        var leaders = ids.filter(function (id) { return countMap[id] === maxCount; });
+        return {
+          count: maxCount,
+          ids: leaders,
+          names: leaders.map(function (id) { return getMemberById(id).display_name; })
+        };
+      }
+
+      var topWinner = topFromMap(memberWins);
+      var topHost = topFromMap(memberHosted);
+
+      var topTagList = Object.keys(tagCounts).map(function (tag) {
+        return { tag: tag, count: tagCounts[tag] };
+      }).sort(function (a, b) {
+        return b.count - a.count || a.tag.localeCompare(b.tag, 'da');
+      });
+      var topTag = topTagList.length ? topTagList[0] : null;
+
+      return {
+        bestWine: bestWine,
+        bestValueWine: bestValueWine,
+        mostPolarized: mostPolarized,
+        topWinner: topWinner,
+        topHost: topHost,
+        topTag: topTag,
+        memberWins: memberWins,
+        memberHosted: memberHosted,
+        memberBrought: memberBrought
+      };
+    }
+
+    function vvRenderClubRecordsSection(archivedTastings, wines) {
+      if (!archivedTastings || !archivedTastings.length) return '';
+      var rec = vvComputeClubRecords(archivedTastings, wines);
+      var cards = [];
+
+      if (rec.bestWine) {
+        var bw = rec.bestWine;
+        cards.push(
+          '<div class="vv-record-card is-highlight is-clickable" data-action="open-archive-detail" data-tasting="' + escapeHtml(bw.tastingId) + '">' +
+            '<div class="vv-record-label" style="color:#8D5B22;">' + icon('trophy', 13) + ' Klubbens bedste vin</div>' +
+            '<div class="vv-record-value">' + escapeHtml(bw.name) + (bw.vintage ? ' (' + escapeHtml(bw.vintage) + ')' : '') + '</div>' +
+            '<div class="vv-record-sub"><strong>' + fmtScore(bw.avg, bw.scale) + ' / ' + bw.scale + '</strong>' + (bw.scale !== 10 ? ' (' + fmtScore(bw.norm10, 10) + '/10)' : '') + ' • Medbragt af ' + escapeHtml(bw.broughtBy) + '</div>' +
+            '<div class="vv-record-sub">' + escapeHtml(bw.tastingTitle) + ' (' + escapeHtml(bw.tastingDate) + ')</div>' +
+          '</div>'
+        );
+      }
+
+      if (rec.bestValueWine) {
+        var bv = rec.bestValueWine;
+        cards.push(
+          '<div class="vv-record-card is-clickable" data-action="open-archive-detail" data-tasting="' + escapeHtml(bv.tastingId) + '">' +
+            '<div class="vv-record-label" style="color:var(--green);">' + icon('sparkles', 13) + ' Bedst til prisen</div>' +
+            '<div class="vv-record-value">' + escapeHtml(bv.name) + (bv.vintage ? ' (' + escapeHtml(bv.vintage) + ')' : '') + '</div>' +
+            '<div class="vv-record-sub"><strong>' + fmtPrice(bv.price) + '</strong> • ' + fmtScore(bv.avg, bv.scale) + ' / ' + bv.scale + ' • ' + escapeHtml(bv.broughtBy) + '</div>' +
+            '<div class="vv-record-sub">' + escapeHtml(bv.tastingTitle) + '</div>' +
+          '</div>'
+        );
+      }
+
+      if (rec.topWinner) {
+        var tw = rec.topWinner;
+        cards.push(
+          '<div class="vv-record-card">' +
+            '<div class="vv-record-label">' + icon('crown', 13) + ' Flest smagningssejre</div>' +
+            '<div class="vv-record-value">' + escapeHtml(tw.names.join(' & ')) + '</div>' +
+            '<div class="vv-record-sub">' + tw.count + (tw.count === 1 ? ' vindervin medbragt' : ' vindervine medbragt') + '</div>' +
+          '</div>'
+        );
+      }
+
+      if (rec.topHost) {
+        var th = rec.topHost;
+        cards.push(
+          '<div class="vv-record-card">' +
+            '<div class="vv-record-label">' + icon('calendar', 13) + ' Flest gange som vært</div>' +
+            '<div class="vv-record-value">' + escapeHtml(th.names.join(' & ')) + '</div>' +
+            '<div class="vv-record-sub">' + th.count + (th.count === 1 ? ' afsluttet smagning' : ' afsluttede smagninger') + '</div>' +
+          '</div>'
+        );
+      }
+
+      if (rec.mostPolarized) {
+        var mp = rec.mostPolarized;
+        cards.push(
+          '<div class="vv-record-card is-clickable" data-action="open-archive-detail" data-tasting="' + escapeHtml(mp.wine.tastingId) + '">' +
+            '<div class="vv-record-label" style="color:var(--amber);">' + icon('wine', 13) + ' Mest polariserede flaske</div>' +
+            '<div class="vv-record-value">' + escapeHtml(mp.wine.name) + (mp.wine.vintage ? ' (' + escapeHtml(mp.wine.vintage) + ')' : '') + '</div>' +
+            '<div class="vv-record-sub">Spredning: <strong>' + fmtScore(mp.min, mp.scale) + ' – ' + fmtScore(mp.max, mp.scale) + '</strong> (forskel: ' + fmtScore(mp.diff, mp.scale) + ')</div>' +
+            '<div class="vv-record-sub">' + escapeHtml(mp.wine.tastingTitle) + '</div>' +
+          '</div>'
+        );
+      }
+
+      if (rec.topTag) {
+        cards.push(
+          '<div class="vv-record-card">' +
+            '<div class="vv-record-label">' + icon('sparkles', 13) + ' Klubbens mest brugte tag</div>' +
+            '<div class="vv-record-value">' + escapeHtml(rec.topTag.tag) + '</div>' +
+            '<div class="vv-record-sub">Brugt ' + rec.topTag.count + (rec.topTag.count === 1 ? ' gang' : ' gange') + ' i historikken</div>' +
+          '</div>'
+        );
+      }
+
+      if (!cards.length) return '';
+      return '' +
+        '<section class="card stack-sm">' +
+          '<div class="row-between">' +
+            '<div>' +
+              '<h2 style="font-size:21px;color:var(--primary);">Klubrekorder &amp; Hall of Fame</h2>' +
+              '<p class="small muted">Højdepunkter på tværs af alle afsluttede smagninger i ' + escapeHtml(state.club.name) + '</p>' +
+            '</div>' +
+            '<span class="badge badge-gold">' + icon('trophy', 12) + ' ' + archivedTastings.length + (archivedTastings.length === 1 ? ' smagning' : ' smagninger') + '</span>' +
+          '</div>' +
+          '<div class="vv-records-grid">' + cards.join('') + '</div>' +
+        '</section>';
+    }
+
+    function vvCsvCell(val) {
+      var str = String(val == null ? '' : val).replace(/\r?\n/g, ' ').trim();
+      if (/[;"\n]/.test(str)) {
+        return '"' + str.replace(/"/g, '""') + '"';
+      }
+      return str;
+    }
+
+    function vvExportArchiveCsv() {
+      var archivedTastings = getArchivedTastings();
+      var wines = getArchiveWines();
+      if (!wines.length) {
+        showToast('Ingen afsluttede vine at eksportere endnu.');
+        return;
+      }
+      var tastingMap = Object.create(null);
+      archivedTastings.forEach(function (t) { tastingMap[t.id] = t; });
+      var headers = [
+        'Dato', 'Smagning', 'Type', 'Vært', 'Vinnavn', 'Producent', 'Årgang',
+        'Område', 'Drue', 'Vintype', 'Pris (kr.)', 'Medbragt af',
+        'Gns. score', 'Skala', 'Antal stemmer', 'Spist til vinen', 'Smags-tags'
+      ];
+      var lines = [headers.map(vvCsvCell).join(';')];
+      wines.forEach(function (w) {
+        var t = tastingMap[w.tastingId];
+        var hostName = t && t.host_member_id ? getMemberById(t.host_member_id).display_name : '';
+        var tagCounts = Object.create(null);
+        (w.ratings || []).forEach(function (r) {
+          vvParseRatingNote(r.note).tags.forEach(function (tag) {
+            tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+          });
+        });
+        var tagSummary = Object.keys(tagCounts).sort(function (a, b) {
+          return tagCounts[b] - tagCounts[a] || a.localeCompare(b, 'da');
+        }).join(', ');
+        lines.push([
+          w.tastingDate || '',
+          w.tastingTitle || '',
+          w.tastingMode === 'blind' ? 'Blindsmagning' : 'Åben smagning',
+          hostName,
+          w.name || '',
+          w.producer || '',
+          w.vintage || '',
+          w.region || '',
+          w.grape || '',
+          w.type || '',
+          Number(w.price) > 0 ? Math.round(Number(w.price)) : '',
+          w.broughtBy || '',
+          w.ratings.length ? fmtScore(w.avg, w.scale) : '',
+          w.scale || 10,
+          w.ratings.length,
+          w.foodNote || '',
+          tagSummary
+        ].map(vvCsvCell).join(';'));
+      });
+      try {
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        var clubSlug = (state.club && state.club.name ? state.club.name : 'vinovinum')
+          .toLowerCase().replace(/[^a-z0-9æøå]+/gi, '-').replace(/^-+|-+$/g, '') || 'vinovinum';
+        a.href = url;
+        a.download = clubSlug + '-historik-' + TODAY_ISO + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast('Historikken er eksporteret som CSV (' + wines.length + ' vine).', { type: 'success' });
+      } catch (err) {
+        showToast('Kunne ikke eksportere CSV i denne browser.', { type: 'error' });
+      }
+    }
+
     function renderArchive() {
       var archivedTastings = getArchivedTastings();
       var wines = getArchiveWines();
@@ -5531,7 +5860,10 @@
               '<h1 style="font-size:30px;color:var(--primary);">Historik</h1>' +
               '<p class="muted small">Alle afsluttede smagninger og tidligere vine for ' + escapeHtml(state.club.name) + '</p>' +
             '</div>' +
-            (isAdmin() ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-import-history">' + icon('upload', 14) + ' Importer historik (Excel/CSV)' + (!isClubPro() ? ' <span class="badge badge-gold" style="margin-left:2px;">Pro</span>' : '') + '</button>' : '') +
+            '<div class="row">' +
+              (wines.length ? '<button type="button" class="btn btn-secondary btn-sm" data-action="export-archive-csv">' + icon('download', 14) + ' Eksporter CSV</button>' : '') +
+              (isAdmin() ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-import-history">' + icon('upload', 14) + ' Importer historik (Excel/CSV)' + (!isClubPro() ? ' <span class="badge badge-gold" style="margin-left:2px;">Pro</span>' : '') + '</button>' : '') +
+            '</div>' +
           '</div>' +
 
           renderTasteArchiveProfile(wines) +
@@ -5549,6 +5881,8 @@
                 '<div class="card"><div class="kpi-label">Gns. pris</div><div class="kpi-value">' + fmtPrice(avgPrice) + '</div><div class="kpi-sub">Pr. smagt flaske</div></div>' +
               '</div>';
           })() +
+
+          vvRenderClubRecordsSection(archivedTastings, wines) +
 
           '<section class="card stack-sm">' +
             '<div>' +
@@ -6093,7 +6427,7 @@
                 var bd = res.biggestDisagreement;
                 sideCards.push(
                   '<div class="vv-side-award-card">' +
-                    '<div class="vv-side-award-label" style="color:#FCD34D;">Aftenens vandskiller</div>' +
+                    '<div class="vv-side-award-label" style="color:#FCD34D;">Den polariserede</div>' +
                     '<div class="vv-side-award-value">' + escapeHtml(bd.wine.name) + '</div>' +
                     '<div class="vv-side-award-sub">Størst uenighed: ' + fmtScore(bd.min, scale) + ' – ' + fmtScore(bd.max, scale) + ' (forskel: ' + fmtScore(bd.diff, scale) + ')</div>' +
                   '</div>'
@@ -6272,6 +6606,9 @@
       var me = getCurrentMember();
       var canManage = isAdmin();
       var userIsOwner = isOwner();
+      var archivedTastings = getArchivedTastings();
+      var archiveWines = getArchiveWines();
+      var clubRec = vvComputeClubRecords(archivedTastings, archiveWines);
 
       return '' +
         '<div class="container stack">' +
@@ -6302,7 +6639,11 @@
 
           '<div class="grid-2">' +
             state.members.map(function (m) {
-              var bottleCount = countMemberArchiveWines(m.id);
+              var bottleCount = clubRec.memberBrought[m.id] || 0;
+              var winCount = clubRec.memberWins[m.id] || 0;
+              var hostedCount = clubRec.memberHosted[m.id] || 0;
+              var mProfile = archiveWines.length ? vvTasteProfile(m, archiveWines, state.members) : null;
+              var favGrape = (mProfile && mProfile.grapes && mProfile.grapes.all && mProfile.grapes.all.length) ? mProfile.grapes.all[0].name : '';
               var isActiveAcc = Boolean(m.user_id);
               return '' +
                 '<article class="card stack-sm">' +
@@ -6315,7 +6656,12 @@
                           '<span class="badge ' + (m.role === 'owner' ? 'badge-gold' : m.role === 'admin' ? 'badge-primary' : 'badge-gray') + '">' + roleLabel(m.role) + '</span>' +
                         '</div>' +
                         '<div class="small muted">' + escapeHtml(m.invited_email || (isActiveAcc ? 'Tilknyttet login' : 'Ingen e-mail angivet')) + '</div>' +
-                        '<div class="small muted" style="margin-top:4px;">' + bottleCount + ' smagte flasker medbragt</div>' +
+                        '<div class="vv-member-stats">' +
+                          '<span class="badge badge-gray">' + bottleCount + (bottleCount === 1 ? ' flaske medbragt' : ' flasker medbragt') + '</span>' +
+                          (winCount > 0 ? '<span class="badge badge-gold">' + icon('trophy', 11) + ' ' + winCount + (winCount === 1 ? ' sejr' : ' sejre') + '</span>' : '') +
+                          (hostedCount > 0 ? '<span class="badge badge-primary">' + hostedCount + '× vært</span>' : '') +
+                          (favGrape ? '<span class="badge badge-gray">' + icon('wine', 11) + ' ' + escapeHtml(favGrape) + '</span>' : '') +
+                        '</div>' +
                       '</div>' +
                     '</div>' +
                     '<span class="badge ' + (isActiveAcc ? 'badge-green' : 'badge-amber') + '" style="white-space:nowrap;flex-shrink:0;">' + (isActiveAcc ? 'Aktiv konto' : 'Profil') + '</span>' +
@@ -8679,6 +9025,8 @@
         render();
       } else if (action === 'club-menu-settings') {
         showEditClubModal();
+      } else if (action === 'export-archive-csv') {
+        vvExportArchiveCsv();
       } else if (action === 'open-import-history') {
         state.importDraft = null;
         renderImportHistoryModal();
