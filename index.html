@@ -2280,7 +2280,8 @@
     }
 
     function getCalendarEvent(id) {
-      return state.calendarEvents.find(function (ev) { return ev.id === id; }) || null;
+      var sid = String(id == null ? '' : id);
+      return state.calendarEvents.find(function (ev) { return String(ev.id) === sid; }) || null;
     }
 
     function getSortedCalendarEvents() {
@@ -3245,31 +3246,86 @@
       }, o.duration || 4500);
     }
 
-    function copyText(text, successMsg) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          showToast(successMsg || 'Kopieret til udklipsholder!', { type: 'success' });
-        }).catch(function () {
-          fallbackCopy(text, successMsg);
+    function vvFlashCopiedButton(btn) {
+      if (!btn || !btn.isConnected) return;
+      if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+      btn.innerHTML = icon('check', 13) + ' Kopieret!';
+      clearTimeout(btn._vvCopyTimer);
+      btn._vvCopyTimer = setTimeout(function () {
+        if (btn && btn.isConnected && btn.dataset.origHtml) {
+          btn.innerHTML = btn.dataset.origHtml;
+          delete btn.dataset.origHtml;
+        }
+      }, 2200);
+    }
+
+    function vvShowManualCopyModal(text, title) {
+      var canShare = typeof navigator.share === 'function';
+      openModalHtml(
+        '<div class="modal-header"><h3>' + escapeHtml(title || 'Kopiér tekst') + '</h3>' +
+        '<button type="button" class="close-btn" data-action="close-modal">✕</button></div>' +
+        '<div class="modal-body">' +
+          '<p class="small muted">Markér og kopiér teksten herunder – klar til at sætte ind i gruppechatten:</p>' +
+          '<textarea id="vv-manual-copy-ta" class="textarea" rows="6" readonly style="font-family:inherit;">' + escapeHtml(text) + '</textarea>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          (canShare ? '<button type="button" class="btn btn-primary" id="vv-manual-share-btn">Del…</button>' : '') +
+          '<button type="button" class="btn btn-secondary" data-action="close-modal">Luk</button>' +
+        '</div>'
+      );
+      var ta = document.getElementById('vv-manual-copy-ta');
+      if (ta) {
+        ta.focus();
+        ta.select();
+        try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+      }
+      var shareBtn = document.getElementById('vv-manual-share-btn');
+      if (shareBtn && canShare) {
+        shareBtn.addEventListener('click', function () {
+          navigator.share({ text: text }).catch(function () {});
         });
-      } else {
-        fallbackCopy(text, successMsg);
       }
     }
 
-    function fallbackCopy(text, successMsg) {
+    function copyText(text, successMsg, triggerBtn) {
+      var str = String(text == null ? '' : text);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(function () {
+          vvFlashCopiedButton(triggerBtn);
+          showToast(successMsg || 'Kopieret til udklipsholder!', { type: 'success' });
+        }).catch(function () {
+          fallbackCopy(str, successMsg, triggerBtn);
+        });
+      } else {
+        fallbackCopy(str, successMsg, triggerBtn);
+      }
+    }
+
+    function fallbackCopy(text, successMsg, triggerBtn) {
+      var ok = false;
       try {
         var ta = document.createElement('textarea');
         ta.value = text;
+        ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.fontSize = '16px';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus();
         ta.select();
-        document.execCommand('copy');
+        try { ta.setSelectionRange(0, text.length); } catch (e) {}
+        ok = Boolean(document.execCommand && document.execCommand('copy'));
         document.body.removeChild(ta);
-        showToast(successMsg || 'Kopieret til udklipsholder!', { type: 'success' });
       } catch (err) {
-        showToast('Link: ' + text);
+        ok = false;
+      }
+      if (ok) {
+        vvFlashCopiedButton(triggerBtn);
+        showToast(successMsg || 'Kopieret til udklipsholder!', { type: 'success' });
+      } else {
+        vvShowManualCopyModal(text, 'Kopiér invitation');
       }
     }
 
@@ -5259,9 +5315,12 @@
       }
     }
 
-    function vvCopyCalendarInviteText(eventId) {
+    function vvCopyCalendarInviteText(eventId, triggerBtn) {
       var ev = getCalendarEvent(eventId);
-      if (!ev) return;
+      if (!ev) {
+        showToast('Kunne ikke finde smagningen i kalenderen.', { type: 'error' });
+        return;
+      }
       var clubName = (state.club && state.club.name) ? state.club.name : 'Vino Vinum';
       var host = getMemberById(ev.host_member_id);
       var info = vvCalendarInfo(ev);
@@ -5274,7 +5333,7 @@
       if (ev.location) parts.push('📍 ' + ev.location);
       if (info.menu) parts.push('🍽️ Menu: ' + info.menu);
       parts.push('Meld tilbage i Vino Vinum: ' + vvPageUrl());
-      copyText(parts.join('\n'), 'Invitationstekst kopieret – klar til gruppechatten!');
+      copyText(parts.join('\n'), 'Invitationstekst kopieret – klar til gruppechatten!', triggerBtn);
     }
 
     function renderCalendarEventCard(ev) {
@@ -6702,8 +6761,11 @@
 
     function vvGetMemberAvatar(m) {
       if (!m) return '';
-      if (m.avatar_url && /^data:image\/(jpeg|png|webp);base64,/i.test(m.avatar_url)) {
-        return m.avatar_url;
+      if (Object.prototype.hasOwnProperty.call(m, 'avatar_url')) {
+        if (m.avatar_url && /^data:image\/(jpeg|png|webp);base64,/i.test(m.avatar_url)) {
+          return m.avatar_url;
+        }
+        return '';
       }
       if (state.authUser && m.user_id && m.user_id === state.authUser.id && state.authUser.user_metadata && state.authUser.user_metadata.avatar_url) {
         var metaAv = String(state.authUser.user_metadata.avatar_url);
@@ -9354,7 +9416,7 @@
       } else if (action === 'download-all-cal-ics') {
         vvDownloadCalendarIcs(null);
       } else if (action === 'copy-cal-invite') {
-        vvCopyCalendarInviteText(btn.dataset.event);
+        vvCopyCalendarInviteText(btn.dataset.event, btn);
       } else if (action === 'open-new-cal-event') {
         var me2 = getCurrentMember();
         state.calendarDraft = {
@@ -9878,7 +9940,7 @@
         state.qrFullscreen = !state.qrFullscreen;
         showQrModal(btn.dataset.tasting);
       } else if (action === 'copy-qr-url') {
-        copyText(btn.dataset.url, 'Deltager-link kopieret!');
+        copyText(btn.dataset.url, 'Deltager-link kopieret!', btn);
       } else if (action === 'open-change-host') {
         showChangeHostModal(btn.dataset.tasting);
       } else if (action === 'start-reveal') {
@@ -9896,7 +9958,7 @@
         state.revealShowAll = false;
         render();
       } else if (action === 'copy-invite-link') {
-        copyText(vvPageUrl() + '?invite=' + state.club.invite_code, 'Klub-invitationslink kopieret!');
+        copyText(vvPageUrl() + '?invite=' + state.club.invite_code, 'Klub-invitationslink kopieret!', btn);
       } else if (action === 'open-club-invite-qr') {
         showClubInviteQrModal();
       } else if (action === 'refresh-guest-tasting') {
@@ -10559,7 +10621,8 @@
             .eq('user_id', state.authUser.id);
           closeModal();
           showToast('Dit navn er opdateret til "' + newFullName + '"!', { type: 'success' });
-          render();
+          if (state.club) await refreshActiveClub();
+          else render();
         }
       }
     });
