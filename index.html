@@ -5043,6 +5043,7 @@
               (canStart
                 ? '<button type="button" class="btn btn-gold" data-action="start-tasting-from-cal" data-event="' + nextEv.id + '">' + icon('play', 15) + ' Start smagning nu</button>'
                 : '') +
+              '<button type="button" class="btn btn-dark-ghost" data-action="download-cal-ics" data-event="' + nextEv.id + '">' + icon('calendar', 15) + ' Tilføj til kalender (.ics)</button>' +
               '<button type="button" class="btn btn-dark-ghost" data-action="switch-tab" data-tab="calendar">Se kalender</button>' +
             '</div>' +
           '</section>';
@@ -5096,6 +5097,186 @@
     // =========================================================================
     // 9. FANE 2: KALENDER
     // =========================================================================
+    function vvIcsEscape(text) {
+      return String(text == null ? '' : text)
+        .replace(/\\/g, '\\\\')
+        .replace(/\r\n|\r|\n/g, '\\n')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,');
+    }
+
+    function vvIcsFoldLine(line) {
+      var str = String(line || '');
+      if (str.length <= 73) return str;
+      var chunks = [];
+      var i = 0;
+      while (i < str.length) {
+        var len = i === 0 ? 73 : 72;
+        chunks.push((i === 0 ? '' : ' ') + str.slice(i, i + len));
+        i += len;
+      }
+      return chunks.join('\r\n');
+    }
+
+    function vvIcsLocalStamp(isoDate, timeStr, addHours) {
+      var parts = String(isoDate || TODAY_ISO).split('-');
+      var y = parseInt(parts[0], 10) || now.getFullYear();
+      var mo = (parseInt(parts[1], 10) || 1) - 1;
+      var d = parseInt(parts[2], 10) || 1;
+      var t24 = parseTime24(timeStr || '18:30');
+      var dt = new Date(y, mo, d, parseInt(t24.hour, 10), parseInt(t24.minute, 10), 0);
+      if (addHours) dt.setHours(dt.getHours() + addHours);
+      return String(dt.getFullYear()) +
+        String(dt.getMonth() + 1).padStart(2, '0') +
+        String(dt.getDate()).padStart(2, '0') + 'T' +
+        String(dt.getHours()).padStart(2, '0') +
+        String(dt.getMinutes()).padStart(2, '0') + '00';
+    }
+
+    function vvIcsUtcNow() {
+      var d = new Date();
+      return String(d.getUTCFullYear()) +
+        String(d.getUTCMonth() + 1).padStart(2, '0') +
+        String(d.getUTCDate()).padStart(2, '0') + 'T' +
+        String(d.getUTCHours()).padStart(2, '0') +
+        String(d.getUTCMinutes()).padStart(2, '0') +
+        String(d.getUTCSeconds()).padStart(2, '0') + 'Z';
+    }
+
+    function vvBuildCalendarIcs(events) {
+      var clubName = (state.club && state.club.name) ? state.club.name : 'Vino Vinum';
+      var dtStamp = vvIcsUtcNow();
+      var pageUrl = vvPageUrl();
+      var lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Vino Vinum//Vinklub Kalender//DA',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'X-WR-CALNAME:' + vvIcsEscape(clubName + ' – Vino Vinum'),
+        'X-WR-TIMEZONE:Europe/Copenhagen',
+        'BEGIN:VTIMEZONE',
+        'TZID:Europe/Copenhagen',
+        'X-LIC-LOCATION:Europe/Copenhagen',
+        'BEGIN:DAYLIGHT',
+        'TZOFFSETFROM:+0100',
+        'TZOFFSETTO:+0200',
+        'TZNAME:CEST',
+        'DTSTART:19700329T020000',
+        'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+        'END:DAYLIGHT',
+        'BEGIN:STANDARD',
+        'TZOFFSETFROM:+0200',
+        'TZOFFSETTO:+0100',
+        'TZNAME:CET',
+        'DTSTART:19701025T030000',
+        'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+        'END:STANDARD',
+        'END:VTIMEZONE'
+      ];
+
+      (events || []).forEach(function (ev) {
+        if (!ev || !ev.event_date) return;
+        var host = getMemberById(ev.host_member_id);
+        var info = vvCalendarInfo(ev);
+        var mode = ev.theme === 'open' ? 'open' : 'blind';
+        var modeLabel = mode === 'blind' ? 'Blindsmagning' : 'Åben smagning';
+        var descParts = [
+          clubName + ' – ' + modeLabel + ' (' + vvScaleLabel(ev) + ')',
+          'Vært: ' + (host.display_name || 'Ikke angivet')
+        ];
+        if (info.menu) descParts.push('Planlagt menu: ' + info.menu);
+        if (mode === 'open') {
+          var pw = getCalendarPlannedWines(ev);
+          if (pw.length) {
+            descParts.push('Planlagte flasker: ' + pw.map(function (w, i) {
+              return '#' + (i + 1) + ' ' + (w.name || ('Vin #' + (i + 1))) + (w.vintage ? ' (' + w.vintage + ')' : '');
+            }).join(', '));
+          }
+        }
+        descParts.push('Åbn i Vino Vinum: ' + pageUrl);
+
+        lines.push('BEGIN:VEVENT');
+        lines.push('UID:' + String(ev.id || (ev.event_date + '-' + Math.random().toString(36).slice(2))) + '@vinovinum.dk');
+        lines.push('DTSTAMP:' + dtStamp);
+        lines.push('DTSTART;TZID=Europe/Copenhagen:' + vvIcsLocalStamp(ev.event_date, ev.start_time, 0));
+        lines.push('DTEND;TZID=Europe/Copenhagen:' + vvIcsLocalStamp(ev.event_date, ev.start_time, 4));
+        lines.push('SUMMARY:' + vvIcsEscape(clubName + ': ' + (ev.title || 'Vinsmagning')));
+        if (ev.location) lines.push('LOCATION:' + vvIcsEscape(ev.location));
+        lines.push('DESCRIPTION:' + vvIcsEscape(descParts.join('\n')));
+        lines.push('URL:' + pageUrl);
+        lines.push('END:VEVENT');
+      });
+
+      lines.push('END:VCALENDAR');
+      return lines.map(vvIcsFoldLine).join('\r\n') + '\r\n';
+    }
+
+    function vvDownloadCalendarIcs(eventId) {
+      var events = [];
+      var filename = '';
+      var clubSlug = (state.club && state.club.name ? state.club.name : 'vinovinum')
+        .toLowerCase().replace(/[^a-z0-9æøå]+/gi, '-').replace(/^-+|-+$/g, '') || 'vinovinum';
+
+      if (eventId) {
+        var ev = getCalendarEvent(eventId);
+        if (!ev) {
+          showToast('Kunne ikke finde smagningen i kalenderen.', { type: 'error' });
+          return;
+        }
+        events = [ev];
+        var titleSlug = String(ev.title || 'smagning').toLowerCase()
+          .replace(/[^a-z0-9æøå]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'smagning';
+        filename = clubSlug + '-' + ev.event_date + '-' + titleSlug + '.ics';
+      } else {
+        events = getUpcomingCalendarEvents();
+        if (!events.length) {
+          showToast('Ingen kommende smagninger i kalenderen at eksportere.');
+          return;
+        }
+        filename = clubSlug + '-kommende-smagninger.ics';
+      }
+
+      try {
+        var icsText = vvBuildCalendarIcs(events);
+        var blob = new Blob([icsText], { type: 'text/calendar;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast(
+          events.length === 1
+            ? 'Kalenderfil (.ics) hentet – åbn den for at gemme i din kalender.'
+            : 'Kalenderfil (.ics) hentet med ' + events.length + ' kommende smagninger.',
+          { type: 'success' }
+        );
+      } catch (err) {
+        showToast('Kunne ikke oprette kalenderfil i denne browser.', { type: 'error' });
+      }
+    }
+
+    function vvCopyCalendarInviteText(eventId) {
+      var ev = getCalendarEvent(eventId);
+      if (!ev) return;
+      var clubName = (state.club && state.club.name) ? state.club.name : 'Vino Vinum';
+      var host = getMemberById(ev.host_member_id);
+      var info = vvCalendarInfo(ev);
+      var modeLabel = ev.theme === 'open' ? 'Åben smagning' : 'Blindsmagning';
+      var parts = [
+        '🍷 ' + clubName + ': ' + (ev.title || 'Vinsmagning'),
+        '📅 ' + formatDateDa(ev.event_date) + ' kl. ' + formatTimeShort(ev.start_time),
+        '👑 Vært: ' + (host.display_name || 'Ikke angivet') + ' (' + modeLabel + ')'
+      ];
+      if (ev.location) parts.push('📍 ' + ev.location);
+      if (info.menu) parts.push('🍽️ Menu: ' + info.menu);
+      parts.push('Meld tilbage i Vino Vinum: ' + vvPageUrl());
+      copyText(parts.join('\n'), 'Invitationstekst kopieret – klar til gruppechatten!');
+    }
+
     function renderCalendarEventCard(ev) {
       var me = getCurrentMember();
       var host = getMemberById(ev.host_member_id);
@@ -5162,6 +5343,10 @@
                 counts.yes.map(function (n) { return '<span class="badge badge-green">' + escapeHtml(n) + '</span>'; }).join('') +
                 counts.maybe.map(function (n) { return '<span class="badge badge-amber">' + escapeHtml(n) + ' (Måske)</span>'; }).join('') +
                 counts.no.map(function (n) { return '<span class="badge badge-danger">' + escapeHtml(n) + ' (Afmeldt)</span>'; }).join('') +
+              '</div>' +
+              '<div class="row" style="gap:8px;padding-top:2px;">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-action="download-cal-ics" data-event="' + ev.id + '">' + icon('calendar', 13) + ' Tilføj til kalender (.ics)</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-action="copy-cal-invite" data-event="' + ev.id + '">' + icon('copy', 13) + ' Kopiér invitation</button>' +
               '</div>' +
             '</div>'
           : '') +
@@ -5265,6 +5450,7 @@
                 '<button type="button" class="' + (state.calendarView === 'list' ? 'active' : '') + '" data-action="set-cal-view" data-view="list">' + icon('list', 14) + ' Listevisning</button>' +
                 '<button type="button" class="' + (state.calendarView === 'month' ? 'active' : '') + '" data-action="set-cal-view" data-view="month">' + icon('calendar', 14) + ' Månedsvisning</button>' +
               '</div>' +
+              (upcoming.length >= 2 ? '<button type="button" class="btn btn-outline btn-sm" data-action="download-all-cal-ics">' + icon('download', 13) + ' Alle kommende (.ics)</button>' : '') +
               '<button type="button" class="btn btn-secondary btn-sm" data-action="vv-reload-club">Opdater tilmeldinger</button>' +
               '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-cal-event">+ Planlæg smagning</button>' +
             '</div>' +
@@ -5288,6 +5474,10 @@
               '</div>' +
               vvSignup(nextEv) +
               (vvCalendarInfo(nextEv).menu ? '<div class="reveal-food" style="margin-top:4px;">' + icon('utensils', 15) + ' <span><strong>Planlagt menu:</strong> ' + escapeHtml(vvCalendarInfo(nextEv).menu) + '</span></div>' : '') +
+              '<div class="row" style="margin-top:4px;">' +
+                '<button type="button" class="btn btn-gold btn-sm" data-action="download-cal-ics" data-event="' + nextEv.id + '">' + icon('calendar', 14) + ' Tilføj til kalender (.ics)</button>' +
+                '<button type="button" class="btn btn-dark-ghost btn-sm" data-action="copy-cal-invite" data-event="' + nextEv.id + '">' + icon('copy', 14) + ' Kopiér invitation</button>' +
+              '</div>' +
             '</section>'
           : '') +
 
@@ -9159,6 +9349,12 @@
         render();
       } else if (action === 'rsvp-event') {
         await vvSignupSave(btn);
+      } else if (action === 'download-cal-ics') {
+        vvDownloadCalendarIcs(btn.dataset.event);
+      } else if (action === 'download-all-cal-ics') {
+        vvDownloadCalendarIcs(null);
+      } else if (action === 'copy-cal-invite') {
+        vvCopyCalendarInviteText(btn.dataset.event);
       } else if (action === 'open-new-cal-event') {
         var me2 = getCurrentMember();
         state.calendarDraft = {
