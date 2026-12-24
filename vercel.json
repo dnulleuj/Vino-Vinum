@@ -1,6 +1,17 @@
 {
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.vinovinum.dk"
+        }
+      ],
+      "destination": "https://vinovinum.dk/",
+      "permanent": true
+    },
+    {
       "destination": "https://vinovinum.dk/:path*",
       "has": [
         {
