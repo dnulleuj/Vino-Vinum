@@ -2,30 +2,25 @@
   "redirects": [
     {
       "source": "/",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.vinovinum.dk"
-        }
-      ],
+      "has": [{ "type": "host", "value": "www.vinovinum.dk" }],
       "destination": "https://vinovinum.dk/",
       "permanent": true
     },
     {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.vinovinum.dk" }],
       "destination": "https://vinovinum.dk/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.vinovinum.dk"
-        }
-      ],
-      "permanent": true,
-      "source": "/:path*"
+      "permanent": true
     },
     {
+      "source": "/index.html",
       "destination": "/",
-      "permanent": true,
-      "source": "/index.html"
+      "permanent": true
+    },
+    {
+      "source": "/favicon.ico",
+      "destination": "/favicon.png",
+      "permanent": true
     }
   ]
 }
