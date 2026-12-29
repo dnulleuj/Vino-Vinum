@@ -3809,27 +3809,14 @@
             grape: 'Nebbiolo',
             price: 279,
             food_note: 'Braiserede svinekæber med svamperisotto',
-            otherScores: [8.5, 8.0, 9.0],
+            otherScores: [9.0, 7.5, 8.0],
+            sampleScore: 9.0,
             myScore: 5.0,
             myNote: ''
           },
           {
             id: 'demo-2',
             order_index: 2,
-            name: 'Châteauneuf-du-Pape',
-            producer: 'Château de Beaucastel',
-            vintage: '2020',
-            region: 'Rhône, Frankrig',
-            grape: 'Grenache / Syrah',
-            price: 549,
-            food_note: 'Krydret lammekrone med timian',
-            otherScores: [9.0, 8.5, 9.5],
-            myScore: 5.0,
-            myNote: ''
-          },
-          {
-            id: 'demo-3',
-            order_index: 3,
             name: 'Meursault Les Narvaux',
             producer: 'Domaine Vincent Girardin',
             vintage: '2021',
@@ -3837,7 +3824,53 @@
             grape: 'Chardonnay',
             price: 485,
             food_note: 'Stegt pighvar med brunet smør',
-            otherScores: [8.0, 8.5, 7.5],
+            otherScores: [8.0, 7.5, 9.0],
+            sampleScore: 8.5,
+            myScore: 5.0,
+            myNote: ''
+          },
+          {
+            id: 'demo-3',
+            order_index: 3,
+            name: 'Châteauneuf-du-Pape',
+            producer: 'Château de Beaucastel',
+            vintage: '2020',
+            region: 'Rhône, Frankrig',
+            grape: 'Grenache / Syrah',
+            price: 549,
+            food_note: 'Krydret lammekrone med timian',
+            otherScores: [8.0, 9.0, 6.5],
+            sampleScore: 7.5,
+            myScore: 5.0,
+            myNote: ''
+          },
+          {
+            id: 'demo-4',
+            order_index: 4,
+            name: 'Barbaresco Riserva',
+            producer: 'Produttori del Barbaresco',
+            vintage: '2019',
+            region: 'Piemonte, Italien',
+            grape: 'Nebbiolo',
+            price: 349,
+            food_note: 'Langtidsstegt kalveskank og polenta',
+            otherScores: [9.5, 8.0, 7.5],
+            sampleScore: 9.0,
+            myScore: 5.0,
+            myNote: ''
+          },
+          {
+            id: 'demo-5',
+            order_index: 5,
+            name: 'Chablis 1er Cru Vaillons',
+            producer: 'Domaine William Fèvre',
+            vintage: '2022',
+            region: 'Bourgogne, Frankrig',
+            grape: 'Chardonnay',
+            price: 329,
+            food_note: 'Ristede kammuslinger med citron og urter',
+            otherScores: [8.0, 6.0, 9.0],
+            sampleScore: 8.0,
             myScore: 5.0,
             myNote: ''
           }
@@ -4219,7 +4252,7 @@
               '<button type="button" class="btn btn-dark-ghost btn-sm" data-action="exit-demo">← Tilbage til forsiden</button>' +
             '</div>' +
             '<h1 style="font-size:28px;color:#FFFFFF;">' + escapeHtml(ds.title) + '</h1>' +
-            '<p class="small" style="color:#E9D2D7;">Giv point til de 3 skjulte flasker herunder, og tryk derefter på <strong>Afslør resultater</strong> for at se aftenens finale.</p>' +
+            '<p class="small" style="color:#E9D2D7;">Giv point til de 5 skjulte flasker herunder, og tryk derefter på <strong>Afslør resultater</strong> for at se aftenens finale.</p>' +
           '</div>' +
 
           '<div class="grid-3">' +
@@ -4281,7 +4314,7 @@
         '<div class="vv-steps"><button type="button" class="btn btn-primary" data-action="vv-signup">Start en gratis smagning</button>' +
         '<button type="button" class="btn btn-outline" data-action="set-auth-view" data-view="code">' + icon('qr',17) + ' Deltag med kode</button></div>' +
         '<p class="vv-free">Første smagning er gratis</p></div>' +
-        '<button type="button" class="vv-preview" data-action="start-demo"><small>Blindsmagning · 3 vine</small>' + vvBottles() +
+        '<button type="button" class="vv-preview" data-action="start-demo"><small>Blindsmagning · 5 vine</small>' + vvBottles() +
         '<span class="vv-try">' + icon('play',20) + ' Prøv en demosmagning</span><span class="vv-try-sub">Giv point og se afsløringen</span></button></section>' +
         '<section class="vv-profile-link"><span class="vv-profile-icon">' + icon('wine',30) + '</span><div>' +
         '<h2>Hvem i klubben deler din smag?</h2><p>Se dine favoritdruer og vinområder. Sammenlign dine point med dem, der har smagt de samme vine som dig.</p></div>' +
@@ -5752,7 +5785,7 @@
       var accountText = own ? 'Giv point som medlem. Efter smagningen kan du se dine favoritdruer og vinområder og finde ud af, hvem der deler din smag.' :
         'Her vises de personlige favoritter, når medlemmet har givet point i en afsluttet smagning.';
       return '<section class="vv-taste"><header class="vv-taste-head"><div><' + section + '>' + heading + '</' + section + '>' +
-        (demo ? '<p>Eksempel med fiktive medlemmer og tidligere smagninger.</p>' : '') +
+        (demo ? '<p>Eksempel med 5 vine og 3 fiktive medlemmer fra demosmagningen.</p>' : '') +
         (n ? '<p>' + vvTasteCount(n,'vin','vine') + ' · ' + vvTasteCount(p.nTastings,'smagning','smagninger') + ' · <strong>' +
           fmtScore(p.avg,10) + ' / 10 i snit</strong></p>' : '') + '</div>' +
         (inline && n ? '<button type="button" data-action="open-member-history" data-member="' + escapeHtml(p.member.id) +
@@ -5779,24 +5812,22 @@
       var people = ['Dig','Sofie','Viktor','Liv'].map(function (name,i) {
         return {id:'sample-' + i,display_name:name};
       });
-      var wines = [];
-      function add(tasting, date, wine, scores) {
-        wines.push({id:'demo-bottle-' + wines.length, tastingId:tasting, tastingDate:date, scale:10,
-          name:wine.name, vintage:wine.vintage, region:wine.region, grape:wine.grape,
-          ratings:scores.map(function (score,i) { return {member_id:people[i].id,score:score}; }) });
-      }
-      if (ds && Array.isArray(ds.wines)) ds.wines.forEach(function (w) {
-        if (w && w.myScore != null) add('demo',TODAY_ISO,w,[w.myScore].concat((w.otherScores || []).slice(0,3)));
-      });
-      [
-        ['Barbaresco','Nebbiolo','Piemonte, Italien',9,9,7.5,8],
-        ['Chablis','Chardonnay','Bourgogne, Frankrig',8.5,8,7.5,9],
-        ['Gigondas','Grenache','Rhône, Frankrig',7.5,8,9,6.5],
-        ['Langhe Nebbiolo','Nebbiolo','Piemonte, Italien',9,9.5,8,7.5],
-        ['Pouilly-Fuissé','Chardonnay','Bourgogne, Frankrig',8,8,6,9]
-      ].forEach(function (row,i) {
-        add(i < 3 ? 'sample-a' : 'sample-b',i < 3 ? '2025-11-14' : '2025-09-20',
-          {name:row[0],grape:row[1],region:row[2]},row.slice(3));
+      var hasActiveDemo = Boolean(ds && Array.isArray(ds.wines) && ds.wines.length);
+      var sourceWines = hasActiveDemo ? ds.wines : createFreshDemoState().wines;
+      var wines = sourceWines.map(function (w, idx) {
+        var myVal = hasActiveDemo ? Number(w.myScore) : Number(w.sampleScore != null ? w.sampleScore : w.myScore);
+        var scores = [myVal].concat((w.otherScores || []).slice(0, 3));
+        return {
+          id: 'demo-bottle-' + idx,
+          tastingId: 'demo',
+          tastingDate: TODAY_ISO,
+          scale: 10,
+          name: w.name,
+          vintage: w.vintage,
+          region: w.region,
+          grape: w.grape,
+          ratings: scores.map(function (score, i) { return { member_id: people[i].id, score: score }; })
+        };
       });
       return vvTasteSection(vvTasteProfile(people[0],wines,people),'demo');
     }
