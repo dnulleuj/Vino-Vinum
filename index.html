@@ -9836,15 +9836,56 @@
             });
           }
 
+          var chosenDate = d.date || TODAY_ISO;
+          var chosenTime = formatTimeShort(d.startTime || '18:30');
+          var chosenT24 = parseTime24(chosenTime);
+          var scheduledDt = parseIsoDate(chosenDate);
+          scheduledDt.setHours(parseInt(chosenT24.hour, 10), parseInt(chosenT24.minute, 10), 0, 0);
+          if (scheduledDt.getTime() > Date.now()) {
+            var futureCalRow = {
+              club_id: state.club.id,
+              title: d.title.trim(),
+              event_date: chosenDate,
+              start_time: chosenTime,
+              location: null,
+              theme: d.mode,
+              planned_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: chosenTime }),
+              host_member_id: d.hostMemberId || null
+            };
+            var futureWines = winePayload.map(function (wp) {
+              return Object.assign({}, wp, { brought_by_member_id: d.hostMemberId || null });
+            });
+            var savedFuture = await vvWriteCalendar({ id: null, rating_scale: d.scale, vote_fields: d.voteFields || [] }, futureCalRow, futureWines);
+            if (!savedFuture || !savedFuture.result || savedFuture.result.error || !savedFuture.result.data || !savedFuture.result.data.id) {
+              renderNewTastingModal('Smagningen kunne ikke lægges i kalenderen. Tjek forbindelsen og prøv igen.');
+              return;
+            }
+            if (savedFuture.local && futureWines.length) {
+              saveCalendarPlannedWinesLocal(savedFuture.result.data.id, futureWines);
+            }
+            var fdt = parseIsoDate(chosenDate);
+            state.calendarYear = fdt.getFullYear();
+            state.calendarMonth = fdt.getMonth();
+            state.selectedCalendarDate = chosenDate;
+            state.activeTab = 'calendar';
+            closeModal();
+            await refreshActiveClub();
+            var whenTxt = chosenDate === TODAY_ISO
+              ? ('i dag kl. ' + chosenTime)
+              : (formatDateDa(chosenDate) + ' kl. ' + chosenTime);
+            showToast('Smagningen er planlagt til ' + whenTxt + ' og lagt i Kalenderen – tryk "Start smagning nu", når I er klar.', { type: 'success', duration: 6000 });
+            return;
+          }
+
           var createdId = null;
           var rpcRes = await sb.rpc('create_tasting_with_wines', {
             p_club_id: state.club.id,
             p_title: d.title.trim(),
-            p_tasting_date: d.date || TODAY_ISO,
+            p_tasting_date: chosenDate,
             p_mode: d.mode,
             p_host_member_id: d.hostMemberId || null,
             p_rating_scale: d.scale,
-            p_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
+            p_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: chosenTime }),
             p_wines: winePayload
           });
 
@@ -9855,8 +9896,8 @@
             var tRes = await sb.from('tastings').insert({
               club_id: state.club.id,
               title: d.title.trim(),
-              tasting_date: d.date || TODAY_ISO,
-              menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
+              tasting_date: chosenDate,
+              menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: chosenTime }),
               mode: d.mode,
               status: 'active',
               host_member_id: d.hostMemberId || null,
@@ -9886,34 +9927,6 @@
             createdId = tRes.data.id;
           } else {
             renderNewTastingModal('Smagningen kunne ikke bekræftes. Tjek oplysningerne og Smagninger, før du prøver igen.');
-            return;
-          }
-
-          var chosenDate = d.date || TODAY_ISO;
-          if (chosenDate > TODAY_ISO) {
-            var futureCalRow = {
-              club_id: state.club.id,
-              title: d.title.trim(),
-              event_date: chosenDate,
-              start_time: d.startTime || '18:30',
-              location: null,
-              theme: d.mode,
-              planned_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
-              host_member_id: d.hostMemberId || null
-            };
-            var futureWines = winePayload.map(function (wp) {
-              return Object.assign({}, wp, { brought_by_member_id: d.hostMemberId || null });
-            });
-            await vvWriteCalendar({ id: null, rating_scale: d.scale, vote_fields: d.voteFields || [] }, futureCalRow, futureWines);
-            await undoUnlinkedTasting(createdId, state.club.id);
-            var fdt = parseIsoDate(chosenDate);
-            state.calendarYear = fdt.getFullYear();
-            state.calendarMonth = fdt.getMonth();
-            state.selectedCalendarDate = chosenDate;
-            state.activeTab = 'calendar';
-            closeModal();
-            await refreshActiveClub();
-            showToast('Datoen ligger i fremtiden – smagningen er lagt i Kalenderen (' + formatDateDa(chosenDate) + ').', { type: 'success' });
             return;
           }
 
