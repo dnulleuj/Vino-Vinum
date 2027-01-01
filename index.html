@@ -2945,7 +2945,8 @@
       var today=new Date();
       today.setHours(0,0,0,0);
       var day=parseIsoDate(ev.event_date);
-      return day>=today && day.getDate()===Number(ev.event_date.slice(-2));
+      day.setHours(0,0,0,0);
+      return day>=today;
     }
     function vvSignup(ev){
       var me=getCurrentMember();
@@ -9595,6 +9596,7 @@
           state.calendarYear = dt.getFullYear();
           state.calendarMonth = dt.getMonth();
           state.selectedCalendarDate = cd.event_date;
+          state.activeTab = 'calendar';
           closeModal();
           if (savedLocallyOnly && cleanedWines.length > 0) {
             showToast('Aftalen er gemt. Vinlisten findes kun i denne browser. Start smagningen herfra.', {duration:8500});
@@ -9884,6 +9886,34 @@
             createdId = tRes.data.id;
           } else {
             renderNewTastingModal('Smagningen kunne ikke bekræftes. Tjek oplysningerne og Smagninger, før du prøver igen.');
+            return;
+          }
+
+          var chosenDate = d.date || TODAY_ISO;
+          if (chosenDate > TODAY_ISO) {
+            var futureCalRow = {
+              club_id: state.club.id,
+              title: d.title.trim(),
+              event_date: chosenDate,
+              start_time: d.startTime || '18:30',
+              location: null,
+              theme: d.mode,
+              planned_menu: buildMenuWithMeta(d.menu, { voteFields: d.voteFields, startTime: d.startTime || '18:30' }),
+              host_member_id: d.hostMemberId || null
+            };
+            var futureWines = winePayload.map(function (wp) {
+              return Object.assign({}, wp, { brought_by_member_id: d.hostMemberId || null });
+            });
+            await vvWriteCalendar({ id: null, rating_scale: d.scale, vote_fields: d.voteFields || [] }, futureCalRow, futureWines);
+            await undoUnlinkedTasting(createdId, state.club.id);
+            var fdt = parseIsoDate(chosenDate);
+            state.calendarYear = fdt.getFullYear();
+            state.calendarMonth = fdt.getMonth();
+            state.selectedCalendarDate = chosenDate;
+            state.activeTab = 'calendar';
+            closeModal();
+            await refreshActiveClub();
+            showToast('Datoen ligger i fremtiden – smagningen er lagt i Kalenderen (' + formatDateDa(chosenDate) + ').', { type: 'success' });
             return;
           }
 
